@@ -8,8 +8,12 @@
  *   "3 năm · ★ 4.9" (sao dùng icon Ionicons - không dùng ký tự ★).
  * - Menu: "Đăng ký ca trực tuần sau" (gap D7 - backend chưa có shift endpoints)
  *   / "Liên hệ khẩn cấp" (gọi tổng đài 115).
- * - Nút "Kết thúc ca trực" (chữ đỏ, nền xám - đúng mockup) -> Alert xác nhận
- *   -> stopDuty: hủy ca đang chạy + đóng GPS stream ngay.
+ * - Nút "KẾT THÚC CA" (chữ đỏ, nền xám) - repurpose nút "Kết thúc ca trực"
+ *   cũ (trùng toggle ca trực ở D-01): Alert "Kết thúc ca — chuyển sang vai
+ *   Người gọi?" -> stopDuty (hủy ca + ngừng chia sẻ vị trí) + setRole('caller')
+ *   -> AppNavigator gắn CallerTabs, KHÔNG cần đăng nhập lại. Nút luôn bấm
+ *   được (off-duty vẫn đổi vai) - fix bug khóa vai driver: trước đây driver
+ *   không có đường về caller (chiều ngược caller→driver đã có ở C-14 Profile).
  */
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,6 +33,7 @@ const EXPERTISE = [
 
 export default function DriverProfileScreen() {
   const user = useAuthStore((s) => s.user);
+  const setRole = useAuthStore((s) => s.setRole);
   const { onDuty, stopDuty } = useDriverShiftStore();
 
   const name = user?.full_name || 'Nguyễn Văn B';
@@ -47,11 +52,23 @@ export default function DriverProfileScreen() {
       { text: 'Đóng', style: 'cancel' },
     ]);
 
-  const confirmStop = () =>
-    Alert.alert('Kết thúc ca trực?', 'Ca đang chạy (nếu có) sẽ bị hủy và GPS stream sẽ đóng.', [
-      { text: 'Hủy', style: 'cancel' },
-      { text: 'Kết thúc', style: 'destructive', onPress: stopDuty },
-    ]);
+  // Kết thúc ca (nếu đang trực) + đổi vai về caller - fix bug khóa vai driver (Task 3).
+  const confirmSwitchToCaller = () =>
+    Alert.alert(
+      'Kết thúc ca — chuyển sang vai Người gọi?',
+      'Ca đang chạy (nếu có) sẽ bị huỷ và ngừng chia sẻ vị trí.\nBạn sẽ chuyển sang vai Người gọi, không cần đăng nhập lại.',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Đồng ý',
+          style: 'destructive',
+          onPress: () => {
+            stopDuty(); // sync: hủy ca + ngừng chia sẻ vị trí (driverShift)
+            setRole('caller'); // persist ROLE_KEY + swap DriverTabs -> CallerTabs
+          },
+        },
+      ],
+    );
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -119,13 +136,12 @@ export default function DriverProfileScreen() {
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
       </Pressable>
 
-      {/* ===== Kết thúc ca trực (chữ đỏ, nền xám - đúng mockup) ===== */}
+      {/* ===== Kết thúc ca + chuyển vai Caller (chữ đỏ, nền xám) ===== */}
       <AppButton
         variant="secondary"
         size="lg"
-        title="Kết thúc ca trực"
-        onPress={confirmStop}
-        disabled={!onDuty}
+        title="KẾT THÚC CA"
+        onPress={confirmSwitchToCaller}
         style={styles.endDutyButton}
         textStyle={{ color: colors.primary, fontWeight: fontWeight.bold }}
       />

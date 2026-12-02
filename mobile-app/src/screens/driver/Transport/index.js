@@ -6,7 +6,8 @@
  *   (tên BV + km còn lại + ETA sống 30 km/h) + badge "● Đã gửi" (phiếu triage
  *   đã gửi trước ở D-04) + stepper "VÒNG ĐỜI CHUYẾN ĐI" 5 bước (bước
  *   Vận chuyển active).
- * - Nút navy "ĐÃ ĐẾN BỆNH VIỆN — BÀN GIAO BỆNH NHÂN" -> FSM AT_HOSPITAL -> D-06.
+ * - Nút navy "BÀN GIAO BỆNH NHÂN" (rút gọn từ title 33 ký tự gây wrap chữ
+ *   "NHÂN" xuống dòng, để lại khoảng trống bên phải) -> FSM AT_HOSPITAL -> D-06.
  * Vào màn là đang TRANSPORTING (D-04 đã chốt khi bấm VẬN CHUYỂN BỆNH NHÂN).
  */
 import React, { useEffect, useMemo, useRef } from 'react';
@@ -138,10 +139,16 @@ export default function DriverTransportScreen({ navigation }) {
 
           {/* Stepper vòng đời chuyến đi (5 bước - mockup D-05) */}
           <Text style={styles.stepTitle}>VÒNG ĐỜI CHUYẾN ĐI — {caseData.code}</Text>
+          {/* Dot và nhãn cùng 1 hệ 5 cột flex đều (stepCol) -> tâm nhãn trùng
+              tâm ô tròn ở MỌI cột. Trước đây dot ghim mép + line flex:1 nên
+              2 hàng lệch hệ tọa độ, chỉ cột giữa khớp do đối xứng qua trục. */}
           <View style={styles.dotsRow}>
             {TRIP_STEPS.map((_, i) => (
-              <React.Fragment key={i}>
-                {i > 0 && <View style={[styles.stepLine, i <= ACTIVE_STEP && styles.stepLineDone]} />}
+              <View key={i} style={styles.stepCol}>
+                {i > 0 && <View style={[styles.stepLineL, i <= ACTIVE_STEP && styles.stepLineDone]} />}
+                {i < TRIP_STEPS.length - 1 && (
+                  <View style={[styles.stepLineR, i < ACTIVE_STEP && styles.stepLineDone]} />
+                )}
                 <View
                   style={[
                     styles.stepDot,
@@ -150,7 +157,7 @@ export default function DriverTransportScreen({ navigation }) {
                     i > ACTIVE_STEP && styles.stepDotTodo,
                   ]}
                 />
-              </React.Fragment>
+              </View>
             ))}
           </View>
           <View style={styles.labelsRow}>
@@ -164,9 +171,8 @@ export default function DriverTransportScreen({ navigation }) {
           <AppButton
             variant="dark"
             size="lg"
-            title="ĐÃ ĐẾN BỆNH VIỆN — BÀN GIAO BỆNH NHÂN"
+            title="BÀN GIAO BỆNH NHÂN"
             onPress={arrive}
-            icon={<Ionicons name="business" size={20} color={colors.textOnPrimary} />}
           />
         </View>
       </View>
@@ -253,7 +259,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.l,
     marginBottom: spacing.s,
   },
-  dotsRow: { flexDirection: 'row', alignItems: 'center' },
+  dotsRow: { flexDirection: 'row' }, // alignItems mặc định stretch -> cột cao bằng nhau
+  stepCol: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   stepDot: { width: 14, height: 14, borderRadius: radius.full },
   stepDotDone: { backgroundColor: colors.success },
   stepDotActive: {
@@ -264,7 +271,27 @@ const styles = StyleSheet.create({
     borderColor: colors.blueBg,
   },
   stepDotTodo: { backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.border },
-  stepLine: { flex: 1, height: 2, backgroundColor: colors.border, marginHorizontal: 2 },
+  // Nửa line tuyệt đối trong cột: nửa PHẢI của cột i + nửa TRÁI của cột i+1
+  // ghép thành đoạn nối liền mạch tâm-dot(i) -> tâm-dot(i+1), không phụ thuộc
+  // độ rộng chữ hay cỡ màn hình.
+  stepLineL: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -1,
+    left: 0,
+    width: '50%',
+    height: 2,
+    backgroundColor: colors.border,
+  },
+  stepLineR: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -1,
+    right: 0,
+    width: '50%',
+    height: 2,
+    backgroundColor: colors.border,
+  },
   stepLineDone: { backgroundColor: colors.success },
   labelsRow: { flexDirection: 'row', marginTop: spacing.s, marginBottom: spacing.l },
   stepLabel: { flex: 1, fontSize: 10, color: colors.textSecondary, textAlign: 'center' },
