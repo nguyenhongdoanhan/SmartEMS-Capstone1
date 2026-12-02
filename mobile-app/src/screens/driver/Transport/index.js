@@ -166,7 +166,6 @@ export default function DriverTransportScreen({ navigation }) {
             size="lg"
             title="ĐÃ ĐẾN BỆNH VIỆN — BÀN GIAO BỆNH NHÂN"
             onPress={arrive}
-            icon={<Ionicons name="business" size={20} color={colors.textOnPrimary} />}
           />
         </View>
       </View>
