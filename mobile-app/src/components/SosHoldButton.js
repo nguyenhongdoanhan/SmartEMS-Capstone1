@@ -1,6 +1,6 @@
 /**
  * Nút SOS tròn giữ 2 giây (C-01) - đúng mockup: tròn đỏ lớn >= 200px, glow,
- * chữ "SOS" + "NHẤN GIỜ 2 GIÂY", progress ring ĐỎ chạy quanh khi đang giữ.
+ * chữ "SOS" + "NHẤN GIỮ 2 GIÂY", progress ring ĐỎ chạy quanh khi đang giữ.
  * Thả sớm -> ring co về 0 (hủy); giữ đủ 2s -> onComplete() (sang C-02).
  * Feedback chạm: nút PHÌNH TO dần khi đang giữ (spring scale 1.15x),
  * THU NHỎ về kích thước cũ khi thả / khi gửi xong.
@@ -21,7 +21,7 @@ const CIRC = 2 * Math.PI * R;
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-export default function SosHoldButton({ onComplete, hint = 'NHẤN GIỜ 2 GIÂY' }) {
+export default function SosHoldButton({ onComplete, hint = 'NHẤN GIỮ 2 GIÂY' }) {
   const progress = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(1)).current; // phình to khi giữ, co lại khi thả
   const holding = useRef(false);
