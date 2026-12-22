@@ -1,166 +1,213 @@
-import React, { useState } from 'react';
+import { useCallback, useEffect, useState } from "react";
+import DispatchModal from "../../components/DispatchModal";
+import MapView from "../../maps/MapView";
+import { ambulances as ambApi, emergencies as emApi, hospitals as hospApi,
+         stations as staApi } from "../../services/api";
+import { useStore } from "../../store";
+import { EMERGENCY_STATUS_LABEL, PRIORITY, STATUS_LABEL, STATUS_COLOR,
+         c, chip, waitingFor } from "../../theme";
 
-const Dashboard = () => {
-  const [activeTab, setActiveTab] = useState('console');
-  const [fallbackMode, setFallbackMode] = useState(true);
+/**
+ * Live GIS console - the screen the whole demo runs on.
+ *
+ * Realtime comes from the WebSocket (mounted in Layout); this page only does the first
+ * load from REST and a slow safety refresh. Positions never go through a REST poll.
+ */
+const REFRESH_MS = 20000;   // safety net in case a WebSocket message was missed
+const WAITING = ["CREATED", "DISPATCHING"];
+const LIVE = ["CREATED", "DISPATCHING", "ASSIGNED", "IN_PROGRESS"];
 
-  const [requests] = useState([
-    {
-      id: 'EMG-0031',
-      location: 'Ngã 6 Lê Duẩn & N.V. Linh, Hải Châu',
-      detail: '3 nạn nhân - 1 bất tỉnh',
-      severity: 'CRITICAL',
-      status: 'DISPATCHED',
-      time: '00:42',
-      assignedVehicle: 'AMB-07'
-    },
-    {
-      id: 'EMG-0029',
-      location: '254 Núi Thành, Cẩm Lệ',
-      detail: 'Ngã cầu thang - nghi gãy xương',
-      severity: 'URGENT',
-      status: 'WAITING',
-      time: '01:15',
-      assignedVehicle: 'AMB-12'
-    },
-    {
-      id: 'EMG-0025',
-      location: '99 Bạch Đằng, Hải Châu',
-      detail: 'Đau ngực nhẹ',
-      severity: 'MODERATE',
-      status: 'WAITING',
-      time: '03:20',
-      assignedVehicle: null
+export default function Dashboard() {
+  const emergencies = useStore((s) => s.emergencies);
+  const ambulances = useStore((s) => s.ambulances);
+  const positions = useStore((s) => s.positions);
+  const activity = useStore((s) => s.activity);
+  const setEmergencies = useStore((s) => s.setEmergencies);
+  const setAmbulances = useStore((s) => s.setAmbulances);
+
+  const [hospitals, setHospitals] = useState([]);
+  const [stations, setStations] = useState([]);
+  const [dispatching, setDispatching] = useState(null);
+  const [focus, setFocus] = useState(null);
+  const [error, setError] = useState(null);
+  const [, setTick] = useState(0);
+
+  const reload = useCallback(async () => {
+    try {
+      const [em, amb] = await Promise.all([emApi.list(), ambApi.list()]);
+      setEmergencies(em);
+      setAmbulances(amb);
+      setError(null);
+    } catch (err) {
+      setError(err.message);
     }
-  ]);
+  }, [setEmergencies, setAmbulances]);
+
+  useEffect(() => {
+    reload();
+    hospApi.list().then(setHospitals).catch(() => setHospitals([]));
+    staApi.list().then(setStations).catch(() => setStations([]));
+    const t = setInterval(reload, REFRESH_MS);
+    // Re-render once a second so the "waiting for" clocks count up.
+    const clock = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => { clearInterval(t); clearInterval(clock); };
+  }, [reload]);
+
+  const queue = emergencies.filter((e) => WAITING.includes(e.status));
+  const active = emergencies.filter((e) => ["ASSIGNED", "IN_PROGRESS"].includes(e.status));
+  const mapEmergencies = emergencies.filter((e) => LIVE.includes(e.status));
+  const availableCount = ambulances.filter((a) => a.status === "AVAILABLE").length;
 
   return (
-    <div style={{ display: 'flex', height: '100vh', fontFamily: 'Inter, sans-serif', backgroundColor: '#0f172a', color: '#f8fafc', margin: 0 }}>
-      {/* SIDEBAR NAVIGATION */}
-      <aside style={{ width: '70px', backgroundColor: '#1e293b', display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '16px 0', gap: '24px', borderRight: '1px solid #334155' }}>
-        <div style={{ width: '40px', height: '40px', backgroundColor: '#dc2626', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '20px', color: '#fff' }}>
-          +
+    <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
+      {/* ---------------------------------------------------------- map */}
+      <div style={{ flex: 1, position: "relative", minWidth: 0 }}>
+        <div style={mapBadge}>
+          📍 Bản đồ GIS đội xe (Đà Nẵng) · {ambulances.length} xe · {availableCount} sẵn sàng
         </div>
-        <nav style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%', alignItems: 'center' }}>
-          <button title="Live GIS Console" onClick={() => setActiveTab('console')} style={{ width: '44px', height: '44px', borderRadius: '8px', border: 'none', backgroundColor: activeTab === 'console' ? '#dc2626' : 'transparent', color: '#fff', cursor: 'pointer', fontSize: '18px' }}>🗺️</button>
-          <button title="Quản lý đội xe" onClick={() => setActiveTab('fleet')} style={{ width: '44px', height: '44px', borderRadius: '8px', border: 'none', backgroundColor: activeTab === 'fleet' ? '#dc2626' : 'transparent', color: '#fff', cursor: 'pointer', fontSize: '18px' }}>🚑</button>
-          <button title="Analytics" onClick={() => setActiveTab('analytics')} style={{ width: '44px', height: '44px', borderRadius: '8px', border: 'none', backgroundColor: activeTab === 'analytics' ? '#dc2626' : 'transparent', color: '#fff', cursor: 'pointer', fontSize: '18px' }}>📊</button>
-          <button title="Cấu hình hệ thống" onClick={() => setActiveTab('settings')} style={{ width: '44px', height: '44px', borderRadius: '8px', border: 'none', backgroundColor: activeTab === 'settings' ? '#dc2626' : 'transparent', color: '#fff', cursor: 'pointer', fontSize: '18px' }}>⚙️</button>
-        </nav>
-      </aside>
+        <MapView
+          ambulances={ambulances}
+          positions={positions}
+          emergencies={mapEmergencies}
+          hospitals={hospitals}
+          stations={stations}
+          focus={focus}
+          onSelectEmergency={(e) => setFocus([e.latitude, e.longitude])}
+        />
+      </div>
 
-      {/* MAIN CONTENT AREA */}
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <header style={{ height: '56px', backgroundColor: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', borderBottom: '1px solid #334155' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontWeight: 'bold', fontSize: '18px', color: '#f8fafc' }}>SmartEMS</span>
-            <span style={{ color: '#94a3b8', fontSize: '14px' }}>• Dispatcher Console</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: '14px' }}>
-            <span style={{ color: '#22c55e', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ width: '8px', height: '8px', backgroundColor: '#22c55e', borderRadius: '50%' }}></span>
-              WebSocket Live
-            </span>
-          </div>
-        </header>
+      {/* ---------------------------------------------------------- right column */}
+      <div style={side}>
+        {error && <div style={errBox}>{error}</div>}
 
-        {/* TAB 1: GIS CONSOLE */}
-        {activeTab === 'console' && (
-          <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-            <div style={{ flex: 1, backgroundColor: '#0f172a', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <div style={{ position: 'absolute', top: '16px', left: '16px', backgroundColor: 'rgba(30, 41, 59, 0.9)', padding: '8px 16px', borderRadius: '8px', fontSize: '13px', border: '1px solid #334155' }}>
-                📍 Bản đồ GIS Đội xe (Đà Nẵng) — Live Tracking
+        <Section title="Hàng đợi khẩn cấp"
+                 badge={`${queue.length} đang chờ`}
+                 badgeColor={queue.length ? c.primary : c.panelAlt}>
+          {queue.length === 0 && <Empty text="Không có ca nào đang chờ điều phối" />}
+          {queue.map((e) => {
+            const prio = PRIORITY[e.priority] || PRIORITY[2];
+            return (
+              <div key={e.id} style={{ ...card, borderLeft: `4px solid ${prio.color}` }}>
+                <div style={rowBetween}>
+                  <span style={{ fontWeight: 700, color: prio.color, fontSize: 12 }}>
+                    ● {prio.label}
+                  </span>
+                  <span style={{ fontSize: 12, color: c.muted }}>
+                    chờ {waitingFor(e.created_at)}
+                  </span>
+                </div>
+                <div style={{ fontWeight: 600, fontSize: 14, margin: "6px 0 3px" }}>
+                  #{e.id} · {e.address || `${e.latitude?.toFixed(4)}, ${e.longitude?.toFixed(4)}`}
+                </div>
+                <div style={{ fontSize: 12, color: c.muted, marginBottom: 10 }}>
+                  {e.description || "Không có mô tả"}
+                  {e.caller_phone ? ` · ${e.caller_phone}` : ""}
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button onClick={() => setDispatching(e)} style={dispatchBtn}>
+                    Điều phối xe →
+                  </button>
+                  <button onClick={() => setFocus([e.latitude, e.longitude])}
+                          style={smallGhost} title="Xem trên bản đồ">🗺️</button>
+                </div>
               </div>
-              <div style={{ textAlign: 'center', color: '#64748b' }}>
-                <p style={{ fontSize: '48px', margin: 0 }}>🗺️</p>
-                <p>[ Khung hiển thị Bản đồ GIS / Leaflet Map ]</p>
+            );
+          })}
+        </Section>
+
+        <Section title="Ca đang xử lý" badge={`${active.length}`} badgeColor={c.blue}>
+          {active.length === 0 && <Empty text="Chưa có ca nào đang chạy" />}
+          {active.map((e) => (
+            <div key={e.id} style={{ ...card, borderLeft: `4px solid ${c.blue}` }}>
+              <div style={rowBetween}>
+                <span style={{ fontWeight: 700, fontSize: 13 }}>#{e.id}</span>
+                <span style={chip(STATUS_COLOR[e.trip_status] || c.blue)}>
+                  {STATUS_LABEL[e.trip_status] || EMERGENCY_STATUS_LABEL[e.status] || e.status}
+                </span>
               </div>
+              <div style={{ fontSize: 12, color: c.muted, marginTop: 6 }}>
+                {e.plate_number ? `${e.plate_number} · ` : ""}
+                {e.address || "—"}
+              </div>
+              {positions[ambulanceIdFor(e, ambulances)]?.eta_minutes != null && (
+                <div style={{ fontSize: 12, color: c.green, marginTop: 4 }}>
+                  ETA {positions[ambulanceIdFor(e, ambulances)].eta_minutes}&apos; ·{" "}
+                  {positions[ambulanceIdFor(e, ambulances)].distance_km} km
+                </div>
+              )}
             </div>
+          ))}
+        </Section>
 
-            <div style={{ width: '380px', backgroundColor: '#1e293b', borderLeft: '1px solid #334155', display: 'flex', flexDirection: 'column' }}>
-              <div style={{ padding: '16px', borderBottom: '1px solid #334155', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0, fontSize: '16px' }}>Hàng đợi khẩn cấp</h3>
-                <span style={{ backgroundColor: '#dc2626', color: '#fff', fontSize: '12px', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>{requests.length} đang chờ</span>
-              </div>
-              <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {requests.map((item) => (
-                  <div key={item.id} style={{ backgroundColor: '#0f172a', borderRadius: '8px', padding: '14px', borderLeft: `4px solid ${item.severity === 'CRITICAL' ? '#dc2626' : item.severity === 'URGENT' ? '#f59e0b' : '#3b82f6'}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                      <span style={{ fontWeight: 'bold', color: item.severity === 'CRITICAL' ? '#fca5a5' : '#fcd34d' }}>● {item.severity}</span>
-                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>chờ {item.time}</span>
-                    </div>
-                    <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '4px' }}>{item.location}</div>
-                    <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '12px' }}>{item.detail}</div>
-                    <button style={{ width: '100%', padding: '8px', backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>Điều phối xe →</button>
-                  </div>
-                ))}
-              </div>
+        <Section title="Hoạt động gần đây">
+          {activity.length === 0 && <Empty text="Chưa có sự kiện realtime nào" />}
+          {activity.slice(0, 12).map((a, i) => (
+            <div key={i} style={{ fontSize: 12, color: c.muted, padding: "5px 0",
+                                  borderBottom: `1px solid ${c.bg}` }}>
+              <span style={{ color: c.dim, marginRight: 8 }}>
+                {new Date(a.at).toLocaleTimeString("vi-VN", { hour: "2-digit",
+                                                              minute: "2-digit",
+                                                              second: "2-digit" })}
+              </span>
+              {a.text}
             </div>
-          </div>
-        )}
+          ))}
+        </Section>
+      </div>
 
-        {/* TAB 2: QUẢN LÝ ĐỘI XE */}
-        {activeTab === 'fleet' && (
-          <div style={{ padding: '24px', flex: 1, overflowY: 'auto' }}>
-            <h2 style={{ fontSize: '20px', marginTop: 0 }}>Quản lý đội xe (Live)</h2>
-            <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: '#1e293b', borderRadius: '8px', overflow: 'hidden' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#334155', textAlign: 'left', fontSize: '14px', color: '#cbd5e1' }}>
-                  <th style={{ padding: '12px 16px' }}>MÃ XE</th>
-                  <th style={{ padding: '12px 16px' }}>BIỂN SỐ</th>
-                  <th style={{ padding: '12px 16px' }}>TRẠM</th>
-                  <th style={{ padding: '12px 16px' }}>TÀI XẾ</th>
-                  <th style={{ padding: '12px 16px' }}>TRẠNG THÁI</th>
-                  <th style={{ padding: '12px 16px' }}>TỐC ĐỘ</th>
-                </tr>
-              </thead>
-              <tbody style={{ fontSize: '14px' }}>
-                <tr style={{ borderBottom: '1px solid #334155' }}>
-                  <td style={{ padding: '12px 16px', fontWeight: 'bold' }}>AMB-07</td>
-                  <td style={{ padding: '12px 16px' }}>51K-234.56</td>
-                  <td style={{ padding: '12px 16px' }}>S1 Sơn Trà</td>
-                  <td style={{ padding: '12px 16px' }}>Nguyễn Văn B</td>
-                  <td style={{ padding: '12px 16px' }}><span style={{ backgroundColor: '#1e3a8a', color: '#60a5fa', padding: '4px 8px', borderRadius: '4px', fontSize: '12px' }}>TRANSPORTING</span></td>
-                  <td style={{ padding: '12px 16px' }}>42 km/h</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* TAB 3: ANALYTICS */}
-        {activeTab === 'analytics' && (
-          <div style={{ padding: '24px', flex: 1, overflowY: 'auto' }}>
-            <h2 style={{ fontSize: '20px', marginTop: 0 }}>SmartEMS Analytics</h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
-              <div style={{ backgroundColor: '#1e293b', padding: '16px', borderRadius: '8px' }}>
-                <div style={{ color: '#94a3b8', fontSize: '12px' }}>Phản hồi TB</div>
-                <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#22c55e', marginTop: '4px' }}>8:24 min</div>
-              </div>
-              <div style={{ backgroundColor: '#1e293b', padding: '16px', borderRadius: '8px' }}>
-                <div style={{ color: '#94a3b8', fontSize: '12px' }}>Dispatch dưới 30s</div>
-                <div style={{ fontSize: '24px', fontWeight: 'bold', marginTop: '4px' }}>96%</div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: SETTINGS */}
-        {activeTab === 'settings' && (
-          <div style={{ padding: '24px', flex: 1, overflowY: 'auto' }}>
-            <h2 style={{ fontSize: '20px', marginTop: 0 }}>Cấu hình hệ thống (DevOps)</h2>
-            <div style={{ backgroundColor: '#1e293b', borderRadius: '8px', padding: '20px', marginBottom: '16px' }}>
-              <h4 style={{ color: '#94a3b8', margin: '0 0 12px 0' }}>ROUTING</h4>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>Fallback khi OSRM chết</div>
-                <input type="checkbox" checked={fallbackMode} onChange={(e) => setFallbackMode(e.target.checked)} />
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
+      {dispatching && (
+        <DispatchModal emergency={dispatching} onClose={() => setDispatching(null)}
+                       onDone={reload} />
+      )}
     </div>
   );
-};
+}
 
-export default Dashboard;
+/** Best-effort link from an emergency to the ambulance currently on it. */
+function ambulanceIdFor(emergency, ambulances) {
+  if (!emergency.plate_number) return null;
+  return ambulances.find((a) => a.plate_number === emergency.plate_number)?.id ?? null;
+}
+
+function Section({ title, badge, badgeColor, children }) {
+  return (
+    <div style={{ borderBottom: `1px solid ${c.border}` }}>
+      <div style={{ ...rowBetween, padding: "14px 16px" }}>
+        <h3 style={{ margin: 0, fontSize: 14 }}>{title}</h3>
+        {badge && <span style={chip(badgeColor || c.panelAlt)}>{badge}</span>}
+      </div>
+      <div style={{ padding: "0 16px 14px", display: "flex", flexDirection: "column",
+                    gap: 10 }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Empty({ text }) {
+  return <div style={{ color: c.dim, fontSize: 12, padding: "4px 0" }}>{text}</div>;
+}
+
+const side = {
+  width: 390, flexShrink: 0, background: c.panel, borderLeft: `1px solid ${c.border}`,
+  overflowY: "auto",
+};
+const card = { background: c.bg, borderRadius: 8, padding: 13 };
+const rowBetween = { display: "flex", justifyContent: "space-between", alignItems: "center" };
+const dispatchBtn = {
+  flex: 1, padding: 9, background: c.primary, color: "#fff", border: "none",
+  borderRadius: 6, fontWeight: 700, cursor: "pointer", fontSize: 13,
+};
+const smallGhost = {
+  padding: "9px 11px", background: "transparent", border: `1px solid ${c.border}`,
+  borderRadius: 6, cursor: "pointer", color: c.muted,
+};
+const mapBadge = {
+  position: "absolute", top: 14, left: 14, zIndex: 500,
+  background: "rgba(30,41,59,0.92)", padding: "7px 14px", borderRadius: 8,
+  fontSize: 12, border: `1px solid ${c.border}`, color: c.text,
+};
+const errBox = {
+  margin: 14, background: "#450a0a", border: "1px solid #7f1d1d", color: "#fecaca",
+  padding: "9px 12px", borderRadius: 6, fontSize: 12,
+};
