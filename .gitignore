@@ -22,6 +22,28 @@ docker/osrm/data/
 web-build/
 coverage/
 
+# project deliverables / documents (kept local, not part of the code repo)
+*.docx
+*.xlsx
+*.pptx
+*.pdf
+tong_hop.md
+Poster/
+Slide/
+TEMPLATE_SLIDES/
+img/
+_backup_*/
+_ban_nop_lai_*/
+_docx_backup_*/
+_xlsx_backup_*/
+_other_team_originals/
+# helper scripts used only to format the deliverable documents
+tools/format_docs.py
+tools/format_xlsx.ps1
+tools/fix_covers.py
+tools/fit_cover.ps1
+tools/verify_docs_content.py
+
 # os / editor
 .DS_Store
 *.swp
