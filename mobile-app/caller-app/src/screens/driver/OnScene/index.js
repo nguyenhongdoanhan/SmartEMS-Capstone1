@@ -54,6 +54,11 @@ export default function DriverOnSceneScreen({ navigation }) {
     if (caseStatus !== DRIVER_CASE_STATUS.ARRIVED_ON_SCENE) navigation.goBack();
   }, [caseStatus, navigation]);
 
+  // Chọn sẵn bệnh viện gần nhất (nếu chưa có) để dòng "Gửi trước cho ..." bên dưới có tên thật.
+  useEffect(() => {
+    if (caseData && !caseData.hospital) useDriverShiftStore.getState().ensureHospital();
+  }, [caseData?.dispatchId, !!caseData?.hospital]);
+
   const startTrip = () => {
     startTransport({
       level,

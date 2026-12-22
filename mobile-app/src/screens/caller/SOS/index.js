@@ -10,6 +10,9 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Circle, Marker } from 'react-native-maps';
+
+import AppMap from '../../../components/AppMap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '../../../components';
@@ -118,7 +121,7 @@ export default function SOSScreen({ navigation }) {
               </Pressable>
             </View>
           ) : (
-            <MapView
+            <AppMap
               style={styles.map}
               initialRegion={{
                 latitude: location.latitude,
@@ -143,7 +146,7 @@ export default function SOSScreen({ navigation }) {
                 pinColor={colors.primary}
                 title="Vị trí của bạn"
               />
-            </MapView>
+            </AppMap>
           )}
         </View>
         {location && (

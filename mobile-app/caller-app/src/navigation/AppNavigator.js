@@ -16,6 +16,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAuthStore } from '../store/auth';
 import { useEmergencyStore } from '../store/emergency';
 import { useDriverHistoryStore } from '../store/driverHistory';
+import { useDriverShiftStore } from '../store/driverShift';
 import { useHistoryStore } from '../store/history';
 import { useMedicalStore } from '../store/medical';
 import { useSettingsStore } from '../store/settings';
@@ -95,10 +96,21 @@ export default function AppNavigator() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Đăng nhập thành công -> mở kết nối realtime duy nhất cho cả phiên
+  // Đăng nhập thành công -> mở kết nối realtime duy nhất cho cả phiên, rồi
+  // khôi phục ca đang chạy (kill app giữa ca vẫn vào đúng màn đang theo dõi).
   useEffect(() => {
-    if (token) connectRealtime(token);
+    if (!token) return;
+    connectRealtime(token);
+    useEmergencyStore.getState().restoreActive();
   }, [token]);
+
+  // Vai tài xế: nạp xe được gán (D-01 cần biển số + ambulance_id để phát GPS)
+  // và khôi phục ca dở. Chỉ chạy khi đã chọn vai 'driver' ở M-05.
+  useEffect(() => {
+    if (!token || currentRole !== 'driver') return;
+    useDriverShiftStore.getState().loadVehicle();
+    useDriverShiftStore.getState().restoreCase();
+  }, [token, currentRole]);
 
   // Splash hiện tối thiểu SPLASH_MIN_MS và cho tới khi khôi phục phiên xong
   if (!ready || !splashMinDone) return <Splash />;

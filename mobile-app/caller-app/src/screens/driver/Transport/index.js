@@ -9,25 +9,38 @@
  * - Nút navy "ĐÃ ĐẾN BỆNH VIỆN — BÀN GIAO BỆNH NHÂN" -> FSM AT_HOSPITAL -> D-06.
  * Vào màn là đang TRANSPORTING (D-04 đã chốt khi bấm VẬN CHUYỂN BỆNH NHÂN).
  */
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Marker, Polyline } from 'react-native-maps';
+import AppMap from '../../../components/AppMap';
+
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '../../../components';
 import { DRIVER_CASE_STATUS } from '../../../constants/driverTrip';
 import { useDriverShiftStore } from '../../../store/driverShift';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
+import { formatKm, formatMinutes } from '../../../utils/format';
 import { etaMinutes, haversineKm } from '../../../utils/geo';
+import { useRoadRouteInfo } from '../../../utils/useRoadRoute';
+import { ENV } from '../../../config/env';
+import HospitalPicker from './HospitalPicker';
 
 /** Stepper vòng đời chuyến đi (mockup D-05) - bước 3 "Vận chuyển" đang active. */
 const TRIP_STEPS = ['Điều độ', 'Hiện trường', 'Vận chuyển', 'Bệnh viện', 'Về trạm'];
 const ACTIVE_STEP = 2;
 
 export default function DriverTransportScreen({ navigation }) {
-  const { caseData, caseStatus, lastPosition, arriveAtHospital } = useDriverShiftStore();
+  const { caseData, caseStatus, lastPosition, arriveAtHospital, ensureHospital, setHospital } = useDriverShiftStore();
+  const [picking, setPicking] = useState(false);
+  const hasHospital = !!caseData?.hospital;
+
+  // Mở lại app giữa ca (hoặc lỡ mạng lúc tới hiện trường) thì chưa có đích: chọn BV gần nhất.
+  useEffect(() => {
+    if (caseData && !hasHospital) ensureHospital();
+  }, [caseData?.dispatchId, hasHospital, ensureHospital]);
   const mapRef = useRef(null);
 
   // Camera fit cả xe + BV mỗi khi có bản tin GPS mới (pattern D-03/C-04).
@@ -37,7 +50,7 @@ export default function DriverTransportScreen({ navigation }) {
       edgePadding: { top: 140, right: 50, bottom: 380, left: 50 },
       animated: true,
     });
-  }, [lastPosition?.latitude, lastPosition?.longitude, caseData?.code]);
+  }, [lastPosition?.latitude, lastPosition?.longitude, caseData?.code, caseData?.hospital?.id]);
 
   // Bất thường: vào màn mà không ở pha TRANSPORTING (vd ca bị dọn) -> thoát.
   useEffect(() => {
@@ -56,11 +69,19 @@ export default function DriverTransportScreen({ navigation }) {
     };
   }, [caseData?.code, !!lastPosition]);
 
+  // Đường BỘ thật tới BV (OSRM). Gọi trước mọi return sớm để thứ tự hook không đổi.
+  const { route: road, km: roadKm, minutes: roadMin, estimated } = useRoadRouteInfo(
+    lastPosition || caseData?.coords,
+    caseData?.hospital?.coords,
+  );
+
   if (!caseData?.hospital || !initialRegion) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View style={styles.center}>
-          <Text style={styles.emptyTitle}>Không có chuyến vận chuyển</Text>
+          <Text style={styles.emptyTitle}>
+            {caseData && !hasHospital ? 'Đang chọn bệnh viện gần nhất…' : 'Không có chuyến vận chuyển'}
+          </Text>
         </View>
       </SafeAreaView>
     );
@@ -69,8 +90,28 @@ export default function DriverTransportScreen({ navigation }) {
   const hospital = caseData.hospital;
   // Đoạn đường còn lại: từ vị trí GPS thật (chưa có fix thì từ hiện trường) tới BV.
   const from = lastPosition || caseData.coords;
-  const liveKm = haversineKm(from, hospital.coords) ?? hospital.distanceFromSceneKm;
-  const liveEta = etaMinutes(liveKm);
+  // Số liệu ưu tiên theo đường bộ thật: (1) tuyến OSRM còn lại, (2) số OSRM lúc chọn bệnh viện,
+  // (3) cuối cùng mới là đường chim bay - khi đó hiện cảnh báo "ước lượng".
+  const preset = hospital.etaSource === 'osrm' && roadKm == null;
+  const straightKm = haversineKm(from, hospital.coords) ?? hospital.distanceFromSceneKm;
+  const liveKm = roadKm ?? (preset ? hospital.distanceFromSceneKm : straightKm);
+  const liveEta = roadMin ?? (preset ? hospital.etaMinutes : etaMinutes(straightKm));
+  const isEstimate = roadKm == null && !preset;
+  const showWarn = estimated && roadKm == null;
+
+  const pick = (h) => {
+    setPicking(false);
+    if (h.id === hospital.id) return;
+    setHospital({
+      id: h.id,
+      name: h.name,
+      department: 'Khoa cấp cứu',
+      coords: { latitude: h.latitude, longitude: h.longitude },
+      distanceFromSceneKm: h.road_distance_km ?? h.distance_km ?? null,
+      etaMinutes: h.eta_minutes ?? null,
+      etaSource: h.eta_source ?? null,
+    });
+  };
 
   const arrive = () => {
     arriveAtHospital(); // TRANSPORTING -> AT_HOSPITAL
@@ -81,19 +122,14 @@ export default function DriverTransportScreen({ navigation }) {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar style="dark" />
       <View style={styles.flex}>
-        <MapView
+        <AppMap
           ref={mapRef}
           style={styles.map}
           initialRegion={initialRegion}
           accessibilityLabel="Bản đồ vận chuyển bệnh nhân tới bệnh viện"
         >
-          {/* Tuyến nét đứt từ xe tới BV - vẽ lại theo từng bản tin GPS */}
-          <Polyline
-            coordinates={[from, hospital.coords]}
-            strokeColor={colors.mapRoute}
-            strokeWidth={4}
-            lineDashPattern={[10, 8]}
-          />
+          {/* Đường bộ thật từ xe tới BV (OSRM). Chưa có đường thì KHÔNG vẽ, không vẽ đường thẳng. */}
+          {road && <Polyline coordinates={road} strokeColor={colors.mapRoute} strokeWidth={5} />}
 
           {/* Xe cứu thương tại vị trí GPS thật (vòng xanh - pattern D-03) */}
           <Marker coordinate={from} title={`Xe của bạn · ${caseData.code}`} description="GPS cập nhật 3 giây/lần">
@@ -113,7 +149,7 @@ export default function DriverTransportScreen({ navigation }) {
               <Ionicons name="add" size={26} color={colors.textOnPrimary} />
             </View>
           </Marker>
-        </MapView>
+        </AppMap>
 
         {/* ===== Bottom sheet thông tin chuyến vận chuyển ===== */}
         <View style={styles.sheet}>
@@ -121,12 +157,23 @@ export default function DriverTransportScreen({ navigation }) {
             <Text style={styles.badgeText}>● ĐANG VẬN CHUYỂN BỆNH NHÂN</Text>
           </View>
 
+          {showWarn ? (
+            <View style={styles.warnBox}>
+              <Text style={styles.warnText}>⚠ Chưa có đường bộ thật (mất kết nối bản đồ). Thời gian và quãng đường chỉ là ước lượng.</Text>
+            </View>
+          ) : null}
+
           <View style={styles.destRow}>
             <View style={styles.destLeft}>
               <Text style={styles.hospitalName}>{hospital.name}</Text>
               <Text style={styles.destSub}>
-                {liveKm.toFixed(1)} km · còn {liveEta} phút
+                {formatKm(liveKm)} · còn {formatMinutes(liveEta)}{isEstimate ? ' (ước lượng)' : ''}
               </Text>
+              {ENV.MOCK_MODE ? null : (
+                <Pressable onPress={() => setPicking(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Đổi bệnh viện">
+                  <Text style={styles.changeLink}>Đổi bệnh viện ›</Text>
+                </Pressable>
+              )}
             </View>
             <View style={styles.sentBox}>
               <View style={styles.sentBadge}>
@@ -170,6 +217,13 @@ export default function DriverTransportScreen({ navigation }) {
           />
         </View>
       </View>
+      <HospitalPicker
+        visible={picking}
+        from={from}
+        currentId={hospital.id}
+        onPick={pick}
+        onClose={() => setPicking(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -234,6 +288,9 @@ const styles = StyleSheet.create({
   destLeft: { flex: 1, marginRight: spacing.m },
   hospitalName: { fontSize: fontSize.l, fontWeight: fontWeight.bold, color: colors.text },
   destSub: { fontSize: fontSize.s, color: colors.textSecondary, marginTop: 2 },
+  changeLink: { fontSize: fontSize.s, fontWeight: fontWeight.bold, color: colors.blue, marginTop: 6 },
+  warnBox: { backgroundColor: colors.warningBg, borderRadius: radius.m, padding: spacing.m, marginBottom: spacing.m },
+  warnText: { fontSize: fontSize.s, color: '#92400E' },
   sentBox: { alignItems: 'flex-end' },
   sentBadge: {
     backgroundColor: colors.successBg,

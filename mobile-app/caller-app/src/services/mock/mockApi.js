@@ -68,21 +68,28 @@ export const emergencyApi = {
     return emergency;
   },
 
-  /** Đánh giá 5 sao sau ca cứu hộ (C-05). Backend chưa có bảng ratings (TODO #8). */
+  /** Đánh giá 5 sao sau ca cứu hộ (C-05). Backend thật: POST /emergencies/{id}/rating. */
   async rateTrip(emergencyId, stars, note) {
     await delay(400);
     return { ok: true, emergency_id: emergencyId, stars, note: note || null };
   },
 
-  /** Hủy yêu cầu đang ghép xe (C-03). Backend chưa có DELETE /emergencies (TODO). */
+  /** Hủy yêu cầu đang ghép xe (C-03). Backend thật: DELETE /emergencies/{id}, 409 nếu đã phân xe. */
   async cancelSOS(emergencyId) {
     await delay(300);
     mockEngine.cancelTrip();
     return { ok: true, emergency_id: emergencyId };
   },
+
+  /** Yêu cầu huỷ sau khi tài xế nhận. Mock không có điều phối viên nên huỷ luôn. */
+  async requestCancel(emergencyId) {
+    await delay(300);
+    mockEngine.cancelTrip();
+    return { result: 'CANCELLED', id: emergencyId };
+  },
 };
 
-/** Bệnh viện gần nhất (C-01 quick card). Backend /hospitals đang là stub (TODO #9). */
+/** Bệnh viện gần nhất (C-01 quick card). Backend thật: GET /hospitals?near=lat,lng. */
 export const hospitalsApi = {
   async nearby({ latitude, longitude } = {}) {
     await delay(350);

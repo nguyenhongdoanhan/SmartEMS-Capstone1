@@ -17,23 +17,32 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { Animated, BackHandler, Easing, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 
 import { AppButton, Badge } from '../../../components';
+import ProgressRing from '../../../components/ProgressRing';
 import { DISPATCH_COUNTDOWN_S, DRIVER_CASE_STATUS } from '../../../constants/driverTrip';
 import { useDriverShiftStore } from '../../../store/driverShift';
+import { formatCount, formatKm, formatMinutes } from '../../../utils/format';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
 
 const RING_SIZE = 128;
 const STROKE = 7;
 const R = (RING_SIZE - STROKE) / 2 - 2;
-const CIRC = 2 * Math.PI * R;
-
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 export default function DriverDispatchAlertScreen({ navigation }) {
   const { caseData, caseStatus, acceptDispatch, declineDispatch } = useDriverShiftStore();
   const [remaining, setRemaining] = useState(DISPATCH_COUNTDOWN_S);
+
+  /**
+   * Tài xế đã tự chốt (nhận / từ chối / hết giờ) hay chưa.
+   *
+   * Bấm "CHẤP NHẬN" làm caseStatus đổi DISPATCH_PENDING -> DRIVER_ACCEPTED NGAY, nên
+   * effect canh "ca bị thu hồi" bên dưới cũng nổ và gọi goBack() trong khi accept()
+   * đang replace sang D-03. Hai lệnh điều hướng chồng nhau: tài xế bị đá khỏi luồng,
+   * về lại tab chủ với một ca đã nhận mà không vào được màn dẫn đường. Cờ này cho
+   * effect biết việc chuyển màn đã có người lo.
+   */
+  const decided = useRef(false);
 
   // Ring co dần đều trong 12s (JS driver - strokeDashoffset SVG như SosHoldButton).
   const progress = useRef(new Animated.Value(0)).current;
@@ -57,6 +66,8 @@ export default function DriverDispatchAlertScreen({ navigation }) {
     const tick = setInterval(() => setRemaining((s) => Math.max(0, s - 1)), 1000);
     const expire = setTimeout(() => {
       // Hết giờ không chọn -> hệ thống ghi nhận tài xế bận (như nút Từ chối).
+      if (decided.current) return;
+      decided.current = true;
       declineDispatch();
       navigation.goBack();
     }, DISPATCH_COUNTDOWN_S * 1000);
@@ -73,23 +84,27 @@ export default function DriverDispatchAlertScreen({ navigation }) {
   }, []);
 
   // Bất thường: vào màn mà đề xuất đã bị dọn (vd tắt trực từ nơi khác) -> thoát.
+  // Chỉ xử lý khi tài xế CHƯA tự chốt, nếu không sẽ đá luôn người vừa bấm Chấp nhận.
   useEffect(() => {
+    if (decided.current) return;
     if (caseStatus !== DRIVER_CASE_STATUS.DISPATCH_PENDING) navigation.goBack();
   }, [caseStatus, navigation]);
 
   const accept = () => {
+    if (decided.current) return; // chặn bấm hai lần
+    decided.current = true;
     acceptDispatch(); // DISPATCH_PENDING -> DRIVER_ACCEPTED
     navigation.replace('DriverNavigation'); // sang D-03
   };
 
   const decline = () => {
+    if (decided.current) return;
+    decided.current = true;
     declineDispatch();
     navigation.goBack(); // về DriverTabs
   };
 
   if (!caseData) return <View style={styles.screen} />;
-
-  const strokeOffset = progress.interpolate({ inputRange: [0, 1], outputRange: [0, CIRC] });
 
   return (
     <View style={styles.screen}>
@@ -104,31 +119,16 @@ export default function DriverDispatchAlertScreen({ navigation }) {
         <Text style={styles.sub}>Tự động hủy sau</Text>
 
         <View style={styles.ringWrap}>
-          {/* Ring SVG: lớp absolute như SosHoldButton - không phụ thuộc Yoga đo Svg */}
-          <View style={StyleSheet.absoluteFill} pointerEvents="none">
-            <Svg width={RING_SIZE} height={RING_SIZE}>
-              <Circle
-                cx={RING_SIZE / 2}
-                cy={RING_SIZE / 2}
-                r={R}
-                stroke="rgba(255, 255, 255, 0.25)"
-                strokeWidth={STROKE}
-                fill="none"
-              />
-              <AnimatedCircle
-                cx={RING_SIZE / 2}
-                cy={RING_SIZE / 2}
-                r={R}
-                stroke={colors.textOnPrimary}
-                strokeWidth={STROKE}
-                strokeLinecap="round"
-                fill="none"
-                strokeDasharray={`${CIRC} ${CIRC}`}
-                strokeDashoffset={strokeOffset}
-                transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
-              />
-            </Svg>
-          </View>
+          {/* Ring vơi dần theo thời gian còn lại. ProgressRing tự xử lý khác biệt
+              native/web - vẽ thẳng AnimatedCircle ở đây là sập trên trình duyệt. */}
+          <ProgressRing
+            progress={progress}
+            size={RING_SIZE}
+            stroke={STROKE}
+            radius={R}
+            color={colors.textOnPrimary}
+            grow={false}
+          />
           {/* Bộ đếm nằm trong luồng layout, wrap căn giữa -> luôn giữa ring */}
           <View style={styles.ringCenter} pointerEvents="none">
             <Text style={styles.countNum}>{remaining}</Text>
@@ -146,26 +146,36 @@ export default function DriverDispatchAlertScreen({ navigation }) {
           </View>
           <Text style={styles.caseAddress}>{caseData.address}</Text>
 
+          {/* Khoảng cách / ETA có thể CHƯA có (xe chưa có fix GPS, hoặc lệnh tái điều
+              động không mang theo). Dùng formatKm/formatMinutes để hiện '—' thay vì sập. */}
           <View style={styles.statRow}>
             <View style={styles.stat}>
-              <Text style={styles.statValue}>{caseData.distanceKm.toFixed(1)} km</Text>
+              <Text style={styles.statValue}>{formatKm(caseData.distanceKm)}</Text>
               <Text style={styles.statLabel}>khoảng cách</Text>
             </View>
             <View style={styles.statSep} />
             <View style={styles.stat}>
-              <Text style={styles.statValue}>{caseData.etaMinutes} phút</Text>
+              <Text style={styles.statValue}>{formatMinutes(caseData.etaMinutes)}</Text>
               <Text style={styles.statLabel}>ETA</Text>
             </View>
-            <View style={styles.statSep} />
-            <View style={styles.stat}>
-              <Text style={styles.statValue}>{caseData.victims}</Text>
-              <Text style={styles.statLabel}>nạn nhân</Text>
-            </View>
+            {/* "Số nạn nhân" chỉ có ở dữ liệu giả lập, backend thật chưa thu thập -> ẩn hẳn */}
+            {caseData.victims != null && (
+              <>
+                <View style={styles.statSep} />
+                <View style={styles.stat}>
+                  <Text style={styles.statValue}>{formatCount(caseData.victims)}</Text>
+                  <Text style={styles.statLabel}>nạn nhân</Text>
+                </View>
+              </>
+            )}
           </View>
 
-          <View style={styles.noteBox}>
-            <Text style={styles.noteText}>💡 {caseData.note}</Text>
-          </View>
+          {/* Mô tả tình huống do người gọi nhập; không có thì bỏ luôn ô ghi chú */}
+          {!!(caseData.note || caseData.detail) && (
+            <View style={styles.noteBox}>
+              <Text style={styles.noteText}>💡 {caseData.note || caseData.detail}</Text>
+            </View>
+          )}
         </View>
 
         <AppButton

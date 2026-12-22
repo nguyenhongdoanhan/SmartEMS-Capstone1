@@ -10,6 +10,7 @@ import React from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { ENV } from '../../../config/env';
 import { useAuthStore } from '../../../store/auth';
 import { useEmergencyStore } from '../../../store/emergency';
 import { useMedicalStore, isEmptyMedical } from '../../../store/medical';
@@ -118,8 +119,13 @@ export default function ProfileScreen({ navigation }) {
           onPress={openMedical}
         />
         <View style={styles.menuDivider} />
-        <MenuRow icon="car-outline" label="Chuyển vai trò tài xế" onPress={() => setRole('driver')} />
-        <View style={styles.menuDivider} />
+        {/* Bản khóa vai trò (caller-app) không có lối sang giao diện tài xế */}
+        {!ENV.APP_ROLE && (
+          <>
+            <MenuRow icon="car-outline" label="Chuyển vai trò tài xế" onPress={() => setRole('driver')} />
+            <View style={styles.menuDivider} />
+          </>
+        )}
         <MenuRow icon="settings-outline" label="Cài đặt" onPress={() => navigation.navigate('Settings')} />
       </Card>
 

@@ -1,7 +1,8 @@
 /**
  * Store lịch sử yêu cầu cấp cứu (C-08/C-09) - zustand + AsyncStorage.
- * Backend chưa có GET /emergencies/mine (TODO #5) -> v1 lưu snapshot các ca
- * đã KẾT THÚC ngay trên máy, gọi là "archive".
+ * Backend ĐÃ có GET /emergencies/mine/history, nhưng bản này vẫn chụp snapshot cục bộ
+ * vì màn C-08/C-09 cần cả timeline lẫn lộ trình đã vẽ - những thứ API không trả.
+ * Hệ quả cần biết: cài lại app hoặc đổi máy là mất lịch sử hiển thị ở đây.
  *
  * 2 điểm archive (đúng chỗ chuyến kết thúc, KHÔNG phải clear() vì logout
  * cũng gọi clear):

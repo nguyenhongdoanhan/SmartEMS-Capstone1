@@ -13,11 +13,14 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import { Marker, Polyline } from 'react-native-maps';
+import AppMap from '../../../components/AppMap';
+
 
 import { driverCaseLabel, DRIVER_CASE_STATUS } from '../../../constants/driverTrip';
 import { DRIVER_STATION, DRIVER_VEHICLE, useDriverShiftStore } from '../../../store/driverShift';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
+import { useRoadRoute } from '../../../utils/useRoadRoute';
 
 /** "12:34:56" từ timestamp - giờ bản tin GPS cuối. */
 function formatClock(ts) {
@@ -28,6 +31,8 @@ function formatClock(ts) {
 
 export default function DriverMapOverviewScreen() {
   const { onDuty, lastPosition, packets, caseData, caseStatus } = useDriverShiftStore();
+  // Biển số thật của xe được gán; hằng số chỉ là dự phòng cho MOCK_MODE.
+  const vehicle = useDriverShiftStore((s) => s.vehicle) || DRIVER_VEHICLE;
   const mapRef = useRef(null);
 
   // Ca đang chạy (đã CHẤP NHẬN - đề xuất D-02 tự đẩy fullscreen nên khỏi vẽ ở đây).
@@ -44,6 +49,9 @@ export default function DriverMapOverviewScreen() {
     }
     return { kind: 'scene', coords: activeCase.coords, color: colors.mapRoute }; // tới hiện trường
   }, [activeCase?.code, caseStatus]);
+
+  // Đường BỘ thật tới đích của chân đường hiện tại (OSRM) - không bao giờ là đường thẳng.
+  const road = useRoadRoute(lastPosition, leg?.coords);
 
   // Camera fit (xe + đích chân đường; không có ca thì xe + trạm) mỗi bản tin GPS.
   useEffect(() => {
@@ -76,27 +84,20 @@ export default function DriverMapOverviewScreen() {
 
   return (
     <View style={styles.screen}>
-      <MapView
+      <AppMap
         ref={mapRef}
         style={styles.map}
         initialRegion={initialRegion}
         accessibilityLabel="Bản đồ tổng quan vị trí và tuyến trực"
       >
-        {/* Tuyến của chân đường hiện tại - nét đứt đúng màu từng màn D-03/D-05/D-07 */}
-        {leg && lastPosition && (
-          <Polyline
-            coordinates={[lastPosition, leg.coords]}
-            strokeColor={leg.color}
-            strokeWidth={4}
-            lineDashPattern={[10, 8]}
-          />
-        )}
+        {/* Đường bộ thật của chân đường hiện tại - đúng màu từng màn D-03/D-05/D-07 */}
+        {leg && road && <Polyline coordinates={road} strokeColor={leg.color} strokeWidth={5} />}
 
         {/* Xe cứu thương tại vị trí GPS thật (vòng xanh - pattern D-03/D-05) */}
         {lastPosition && (
           <Marker
             coordinate={lastPosition}
-            title={`Xe của bạn · ${DRIVER_VEHICLE.code}`}
+            title={`Xe của bạn · ${vehicle.plate}`}
             description="GPS cập nhật 3 giây/lần"
           >
             <View style={styles.carPin}>
@@ -136,15 +137,15 @@ export default function DriverMapOverviewScreen() {
         {/* Trạm S1 - luôn hiện (trạm trực của tài xế) */}
         <Marker
           coordinate={DRIVER_STATION.coords}
-          title={DRIVER_STATION.name}
+          title={vehicle.stationName || DRIVER_STATION.name}
           description="Trạm trực của bạn"
-          accessibilityLabel={DRIVER_STATION.name}
+          accessibilityLabel={vehicle.stationName || DRIVER_STATION.name}
         >
           <View style={styles.stationPin}>
             <Ionicons name="home" size={20} color={colors.textOnPrimary} />
           </View>
         </Marker>
-      </MapView>
+      </AppMap>
 
       {/* Chip trạng thái nổi (không chặn thao tác map) */}
       <View style={styles.chip} pointerEvents="none">
@@ -161,7 +162,7 @@ export default function DriverMapOverviewScreen() {
         </View>
         <View style={styles.vehicleInfo}>
           <Text style={styles.vehicleTitle}>
-            {DRIVER_VEHICLE.code} · {DRIVER_VEHICLE.plate}
+            {vehicle.code === vehicle.plate ? vehicle.plate : `${vehicle.code} · ${vehicle.plate}`}
           </Text>
           <Text style={styles.vehicleSub} numberOfLines={1}>
             {onDuty && lastPosition

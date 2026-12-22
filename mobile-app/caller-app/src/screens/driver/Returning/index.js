@@ -15,13 +15,18 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import { Marker, Polyline } from 'react-native-maps';
+import AppMap from '../../../components/AppMap';
+
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DRIVER_CASE_STATUS } from '../../../constants/driverTrip';
 import { DRIVER_STATION, useDriverShiftStore } from '../../../store/driverShift';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
+import { formatKm, formatMinutes } from '../../../utils/format';
 import { etaMinutes, haversineKm } from '../../../utils/geo';
+import { goToRoot } from '../../../utils/nav';
+import { useRoadRouteInfo } from '../../../utils/useRoadRoute';
 
 export default function DriverReturningScreen({ navigation }) {
   const { caseData, caseStatus, lastPosition, reassignmentCase, acceptReassignment, declineReassignment, arriveStation } =
@@ -53,6 +58,12 @@ export default function DriverReturningScreen({ navigation }) {
     };
   }, [!!lastPosition, caseData?.code]);
 
+  // Đường BỘ thật về trạm. Gọi trước mọi `return` sớm để thứ tự hook không đổi.
+  const { route: road, km: roadKm, minutes: roadMin, estimated } = useRoadRouteInfo(
+    lastPosition || caseData?.coords,
+    DRIVER_STATION.coords,
+  );
+
   if (!caseData || !initialRegion) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -64,12 +75,13 @@ export default function DriverReturningScreen({ navigation }) {
   }
 
   const from = lastPosition || caseData.coords;
-  const kmLeft = haversineKm(from, DRIVER_STATION.coords) ?? 0;
-  const etaLeft = etaMinutes(kmLeft);
+  const kmLeft = roadKm ?? haversineKm(from, DRIVER_STATION.coords) ?? 0;
+  const etaLeft = roadMin ?? etaMinutes(kmLeft);
+  const isEstimate = roadKm == null;
 
   const backToStation = () => {
     arriveStation(); // RETURNING -> TRIP_COMPLETED (mock hẹn ca kế 12s)
-    navigation.popToTop(); // về DriverTabs (D-01)
+    goToRoot(navigation, 'DriverTabs'); // về D-01 (an toàn kể cả khi màn này là màn duy nhất trong stack)
   };
 
   const takeNewCase = () => {
@@ -81,19 +93,14 @@ export default function DriverReturningScreen({ navigation }) {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar style="dark" />
       <View style={styles.flex}>
-        <MapView
+        <AppMap
           ref={mapRef}
           style={styles.map}
           initialRegion={initialRegion}
           accessibilityLabel="Bản đồ tuyến về trạm"
         >
-          {/* Tuyến về trạm: nét đứt màu slate (xe rỗng - khác màu tuyến chở bệnh nhân) */}
-          <Polyline
-            coordinates={[from, DRIVER_STATION.coords]}
-            strokeColor={colors.darkSoft}
-            strokeWidth={4}
-            lineDashPattern={[10, 8]}
-          />
+          {/* Đường bộ thật về trạm (OSRM), màu slate: xe rỗng, khác màu tuyến chở bệnh nhân */}
+          {road && <Polyline coordinates={road} strokeColor={colors.darkSoft} strokeWidth={5} />}
 
           {/* Xe cứu thương tại vị trí GPS thật (vòng xanh - pattern D-03/D-05) */}
           <Marker coordinate={from} title="Xe của bạn" description="GPS cập nhật 3 giây/lần">
@@ -113,7 +120,7 @@ export default function DriverReturningScreen({ navigation }) {
               <Ionicons name="home" size={20} color={colors.textOnPrimary} />
             </View>
           </Marker>
-        </MapView>
+        </AppMap>
 
         {/* ===== Bottom sheet mỏng: trạng thái về trạm ===== */}
         <View style={styles.sheet}>
@@ -124,8 +131,11 @@ export default function DriverReturningScreen({ navigation }) {
             <View style={styles.sheetLeft}>
               <Text style={styles.stationName}>{DRIVER_STATION.name}</Text>
               <Text style={styles.sheetSub}>
-                {kmLeft.toFixed(1)} km · còn {etaLeft} phút
+                {kmLeft.toFixed(1)} km · còn {etaLeft} phút{isEstimate ? ' (ước lượng)' : ''}
               </Text>
+              {estimated && roadKm == null ? (
+                <Text style={styles.estimateWarn}>⚠ Chưa có đường bộ thật, thời gian chỉ là ước lượng.</Text>
+              ) : null}
             </View>
             <Pressable
               style={({ pressed }) => [styles.homeBtn, pressed && { opacity: 0.85 }]}
@@ -155,10 +165,15 @@ export default function DriverReturningScreen({ navigation }) {
               </View>
               <Text style={styles.popupAddress}>{reassignmentCase.address}</Text>
 
+              {/* Khoảng cách/ETA có thể thiếu; phần "nhanh hơn" chỉ hiện khi backend
+                  thực sự tính được mức lợi (gain_s), không bịa một con số cố định. */}
               <View style={styles.popupCompare}>
                 <Text style={styles.popupCompareText}>
-                  Chỉ cách bạn {reassignmentCase.distanceKm.toFixed(1)} km · ETA{' '}
-                  {reassignmentCase.etaMinutes}' — nhanh hơn xe tại trạm (9')
+                  Cách bạn {formatKm(reassignmentCase.distanceKm)} · ETA{' '}
+                  {formatMinutes(reassignmentCase.etaMinutes)}
+                  {reassignmentCase.gainMinutes != null
+                    ? ` — nhanh hơn xe tại trạm khoảng ${reassignmentCase.gainMinutes}'`
+                    : ''}
                 </Text>
               </View>
 
@@ -186,6 +201,7 @@ export default function DriverReturningScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  estimateWarn: { fontSize: 12, color: '#92400E', marginTop: 4 },
   safe: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   map: { flex: 1 },

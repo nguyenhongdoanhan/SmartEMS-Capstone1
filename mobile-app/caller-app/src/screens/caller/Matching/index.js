@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEmergencyStore } from '../../../store/emergency';
 import { emergencyCode, isFinalStatus, isMatchingStatus } from '../../../constants/trip';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
+import { goToRoot } from '../../../utils/nav';
 
 function formatTime(iso) {
   try {
@@ -87,8 +88,14 @@ export default function MatchingScreen({ navigation }) {
           text: 'Hủy yêu cầu',
           style: 'destructive',
           onPress: async () => {
-            await cancelSOS();
-            navigation.popToTop();
+            const res = await cancelSOS();
+            // Hủy không thành (vd xe đã được phân công) -> ở lại màn theo dõi và
+            // nói rõ lý do, tuyệt đối không rời đi như thể đã hủy xong.
+            if (!res?.ok) {
+              Alert.alert('Chưa hủy được yêu cầu', res?.reason || 'Vui lòng thử lại.');
+              return;
+            }
+            goToRoot(navigation, 'CallerTabs');
           },
         },
       ],

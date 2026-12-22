@@ -15,9 +15,16 @@ export const hospitalsApi = impl.hospitalsApi;
 
 // Token chỉ có ý nghĩa với backend thật; mock bỏ qua nhưng vẫn an toàn khi gọi.
 export const setAuthToken = real.setAuthToken;
+export const setUnauthorizedHandler = real.setUnauthorizedHandler;
 
-// Driver endpoints (salvage từ driver-app của Phú, PR #4): chỉ tồn tại ở backend thật.
-// Driver UI (D-01..D-09) tạm chạy mock scheduler riêng trong store/driverShift.js (G3),
-// sẽ chuyển sang gọi các API này khi nối backend thật.
+/**
+ * Endpoint phía TÀI XẾ. Chỉ tồn tại ở backend thật - mock không có bản tương ứng.
+ * store/driverShift.js gọi chúng khi ENV.MOCK_MODE = false; khi MOCK_MODE = true
+ * nó dùng scheduler giả lập nội bộ và KHÔNG chạm tới các hàm này.
+ * Giữ đường lùi này có chủ đích: nếu backend sập ngay trước buổi bảo vệ, bật
+ * MOCK_MODE=true là có demo đầy đủ (giảm thiểu rủi ro R2/R3 trong PMP 6.2).
+ */
 export const dispatchApi = real.dispatchApi;
 export const ambulanceApi = real.ambulanceApi;
+export const usersApi = real.usersApi;
+export const routingApi = real.routingApi;

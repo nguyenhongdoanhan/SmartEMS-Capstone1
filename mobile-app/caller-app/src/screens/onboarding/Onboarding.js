@@ -21,7 +21,7 @@ function SosIllustration() {
       <View style={il.ring}>
         <View style={il.button}>
           <Text style={il.sos}>SOS</Text>
-          <Text style={il.hold}>NHẤN GIỜ 2 GIÂY</Text>
+          <Text style={il.hold}>NHẤN GIỮ 2 GIÂY</Text>
         </View>
       </View>
     </View>

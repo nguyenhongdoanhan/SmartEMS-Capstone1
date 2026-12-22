@@ -3,7 +3,7 @@
  * - Header: "Ca trực hôm nay" + ngày thực + tên trạm + avatar tài xế.
  * - Card "TRẠNG THÁI TRỰC" (nền xanh nhạt khi trực): công tắc = GATE GPS stream
  *   thật 3s/lần (watchPositionAsync trong store driverShift) - tắt trực là đóng GPS.
- * - Card xe: AMB-07 + dòng GPS live (tọa độ bản tin cuối, số bản tin đã gửi)
+ * - Card xe: biển số thật của xe được gán + dòng GPS live (tọa độ bản tin cuối, số bản tin đã gửi)
  *   để nghiệm thu GPS thật ngay ở GĐ1.
  * - Thống kê 3 ô (GĐ4 = SỐ THẬT): ca đã chạy + km hôm nay từ driverHistory
  *   (AsyncStorage) cộng km chuyến đang chạy (tripKm), giờ trực tính sống từ
@@ -39,6 +39,11 @@ export default function DriverHomeScreen({ navigation }) {
   const user = useAuthStore((s) => s.user);
   const { onDuty, onDutySince, lastPosition, packets, gpsError, startDuty, stopDuty, caseData, caseStatus, tripKm } =
     useDriverShiftStore();
+  // Xe THẬT của tài xế (loadVehicle -> GET /users/me/ambulance). Chỉ rơi về hằng số
+  // demo khi chạy MOCK_MODE hoặc trước lúc nạp xong, nếu không tài xế sẽ thấy biển
+  // số của xe mẫu thay vì xe admin đã gán cho mình.
+  const vehicle = useDriverShiftStore((s) => s.vehicle) || DRIVER_VEHICLE;
+  const stationName = vehicle.stationName || DRIVER_STATION.name;
   const historyRecords = useDriverHistoryStore((s) => s.records);
   const insets = useSafeAreaInsets(); // tab Tổng quan không có header -> tự safe-area
 
@@ -46,8 +51,8 @@ export default function DriverHomeScreen({ navigation }) {
   const dateLabel = useMemo(() => {
     const now = new Date();
     const p = (n) => String(n).padStart(2, '0');
-    return `${WEEKDAYS[now.getDay()]} · ${p(now.getDate())}/${p(now.getMonth() + 1)} · ${DRIVER_STATION.name}`;
-  }, []);
+    return `${WEEKDAYS[now.getDay()]} · ${p(now.getDate())}/${p(now.getMonth() + 1)} · ${stationName}`;
+  }, [stationName]);
 
   const initials = (user?.full_name || 'T').trim().charAt(0).toUpperCase();
 
@@ -138,7 +143,7 @@ export default function DriverHomeScreen({ navigation }) {
         <Text style={styles.dutySub}>{onDuty ? 'Sẵn sàng nhận ca' : 'Đang tắt trực — bật để nhận ca mới'}</Text>
       </View>
 
-      {/* Card 2: xe được gán (mock AMB-07) + trạng thái GPS stream */}
+      {/* Card 2: xe được gán (biển số THẬT từ store.vehicle) + trạng thái GPS stream */}
       <View style={styles.card}>
         <View style={styles.vehicleRow}>
           <View style={styles.vehicleIcon}>
@@ -146,10 +151,10 @@ export default function DriverHomeScreen({ navigation }) {
           </View>
           <View style={styles.vehicleInfo}>
             <Text style={styles.vehicleTitle}>
-              {DRIVER_VEHICLE.code} · {DRIVER_VEHICLE.plate}
+              {vehicle.code === vehicle.plate ? vehicle.plate : `${vehicle.code} · ${vehicle.plate}`}
             </Text>
             <Text style={styles.vehicleSub}>
-              {DRIVER_VEHICLE.type} · GPS cập nhật 3 giây/lần
+              {vehicle.type} · GPS cập nhật 3 giây/lần
             </Text>
           </View>
         </View>

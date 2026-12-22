@@ -17,35 +17,66 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+import { Marker, Polyline } from 'react-native-maps';
+import AppMap from '../../../components/AppMap';
+
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { etaMinutes, haversineKm } from '../../../utils/geo';
-import { MOCK_TURN_INSTRUCTIONS } from '../../../services/mock/mockDriverApi';
+import { useRoadRouteInfo } from '../../../utils/useRoadRoute';
+import { routingApi } from '../../../services';
 import { useDriverShiftStore } from '../../../store/driverShift';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
 
-const TURN_SWITCH_MS = 6000; // đổi chỉ dẫn giả lập mỗi 6s
+/** Đi thêm bấy nhiêu mét thì hỏi lại tuyến, để bước đầu luôn là lệnh rẽ kế tiếp. */
+const ROUTE_REFRESH_M = 150;
 
 export default function DriverNavigationScreen({ navigation }) {
   const { caseData, lastPosition, markEnRoute, arrivedOnScene } = useDriverShiftStore();
+  // Biển số thật của xe được gán (null trước khi loadVehicle xong).
+  const vehicle = useDriverShiftStore((s) => s.vehicle);
   const mapRef = useRef(null);
-  const [turnIdx, setTurnIdx] = useState(0);
+  const [steps, setSteps] = useState([]);
+  const routedFrom = useRef(null);
 
   // Vào màn = tài xế đã lên đường tới hiện trường.
   useEffect(() => {
     markEnRoute();
   }, []);
 
-  // Chỉ dẫn giả lập tự luân chuyển cho map có "nhịp sống".
+  /**
+   * Chỉ dẫn rẽ THẬT: hỏi backend tuyến từ vị trí GPS hiện tại tới hiện trường, nên
+   * `steps[0]` luôn là lệnh kế tiếp tài xế phải làm.
+   *
+   * Chỉ hỏi lại khi xe đã đi thêm ROUTE_REFRESH_M, không hỏi mỗi bản tin GPS (3s/lần)
+   * - vừa đỡ tải backend vừa tránh chữ trên card nhảy liên tục lúc đang lái.
+   * OSRM chết thì backend trả steps rỗng -> card tự ẩn, KHÔNG hiện chỉ dẫn bịa.
+   */
   useEffect(() => {
-    const t = setInterval(() => setTurnIdx((i) => (i + 1) % MOCK_TURN_INSTRUCTIONS.length), TURN_SWITCH_MS);
-    return () => clearInterval(t);
-  }, []);
+    if (!caseData?.coords || !lastPosition) return undefined;
+    const prev = routedFrom.current;
+    if (prev && haversineKm(prev, lastPosition) * 1000 < ROUTE_REFRESH_M) return undefined;
+    routedFrom.current = lastPosition;
+
+    let cancelled = false;
+    routingApi
+      .route(lastPosition.latitude, lastPosition.longitude,
+             caseData.coords.latitude, caseData.coords.longitude)
+      .then((r) => {
+        if (!cancelled) setSteps(Array.isArray(r?.steps) ? r.steps : []);
+      })
+      .catch(() => {
+        if (!cancelled) setSteps([]); // mất mạng -> ẩn card, không chặn việc lái
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lastPosition?.latitude, lastPosition?.longitude,
+      caseData?.coords?.latitude, caseData?.coords?.longitude]);
 
   // Camera fit cả tài xế + hiện trường mỗi khi có bản tin GPS mới (pattern C-04).
   useEffect(() => {
-    if (!caseData || !lastPosition || !mapRef.current) return;
+    if (!caseData?.coords || !lastPosition || !mapRef.current) return;
     if (
       lastPosition.latitude === caseData.coords.latitude &&
       lastPosition.longitude === caseData.coords.longitude
@@ -60,7 +91,10 @@ export default function DriverNavigationScreen({ navigation }) {
 
   // Vùng nhìn ban đầu: phủ cả 2 điểm nếu đã có GPS, không thì quanh hiện trường.
   const initialRegion = useMemo(() => {
-    if (!caseData) return null;
+    // Thiếu toạ độ hiện trường thì KHÔNG dựng vùng nhìn: trả null để rơi xuống màn
+    // trống bên dưới. Trước đây chỗ này chỉ kiểm tra caseData, nên ca không có coords
+    // làm phép tính mid đọc .latitude của null ngay trong render và app văng ra ngoài.
+    if (!caseData?.coords) return null;
     if (!lastPosition) {
       return { ...caseData.coords, latitudeDelta: 0.02, longitudeDelta: 0.02 };
     }
@@ -77,6 +111,12 @@ export default function DriverNavigationScreen({ navigation }) {
     };
   }, [caseData?.code, !!lastPosition]);
 
+  // Đường BỘ thật tới hiện trường (OSRM). Gọi trước mọi `return` sớm để thứ tự hook không đổi.
+  const { route: road, km: roadKm, minutes: roadMin, estimated } = useRoadRouteInfo(
+    lastPosition || null,
+    caseData?.coords,
+  );
+
   if (!caseData || !initialRegion) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -91,9 +131,12 @@ export default function DriverNavigationScreen({ navigation }) {
     );
   }
 
-  // ETA sống: từ vị trí GPS thật tới hiện trường (~30 km/h đô thị).
-  const liveKm = lastPosition ? haversineKm(lastPosition, caseData.coords) : caseData.distanceKm;
-  const liveEta = etaMinutes(liveKm ?? caseData.distanceKm);
+  // ETA sống theo ĐƯỜNG BỘ thật còn lại (OSRM). Chưa có thì mới dùng đường chim bay (~30 km/h)
+  // và đánh dấu "ước lượng" để tài xế biết số này không đáng tin bằng.
+  const straightKm = lastPosition ? haversineKm(lastPosition, caseData.coords) : caseData.distanceKm;
+  const liveKm = roadKm ?? straightKm;
+  const liveEta = roadMin ?? etaMinutes(straightKm ?? caseData.distanceKm);
+  const isEstimate = roadKm == null;
 
   const openGoogleMaps = () => {
     const { latitude, longitude } = caseData.coords;
@@ -119,7 +162,10 @@ export default function DriverNavigationScreen({ navigation }) {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar style="dark" />
       <View style={styles.flex}>
-        <MapView ref={mapRef} style={styles.map} initialRegion={initialRegion} accessibilityLabel="Bản đồ dẫn đường tới hiện trường">
+        <AppMap ref={mapRef} style={styles.map} initialRegion={initialRegion} accessibilityLabel="Bản đồ dẫn đường tới hiện trường">
+          {/* Đường bộ thật từ xe tới hiện trường. Chưa có (OSRM tắt) thì không vẽ gì. */}
+          {road && <Polyline coordinates={road} strokeColor={colors.mapRoute} strokeWidth={5} />}
+
           {/* Pin đỏ: hiện trường sự cố */}
           <Marker
             coordinate={caseData.coords}
@@ -130,24 +176,30 @@ export default function DriverNavigationScreen({ navigation }) {
 
           {/* Xe cứu thương tại vị trí GPS thật (vòng xanh - pattern C-04) */}
           {lastPosition && (
-            <Marker coordinate={lastPosition} title={`Xe của bạn ${'· AMB-07'}`} description="GPS cập nhật 3 giây/lần">
+            <Marker
+              coordinate={lastPosition}
+              title={vehicle?.plate ? `Xe của bạn · ${vehicle.plate}` : 'Xe của bạn'}
+              description="GPS cập nhật 3 giây/lần"
+            >
               <View style={styles.carPin}>
                 <Ionicons name="medical" size={20} color={colors.textOnPrimary} />
               </View>
             </Marker>
           )}
-        </MapView>
+        </AppMap>
 
         {/* Card nổi trên: chỉ dẫn rút gọn + mở Google Maps */}
         <View style={styles.turnCard}>
-          <View style={styles.turnRow}>
-            <View style={styles.turnIcon}>
-              <Ionicons name="navigate" size={22} color={colors.blue} />
+          {steps.length > 0 && (
+            <View style={styles.turnRow}>
+              <View style={styles.turnIcon}>
+                <Ionicons name="navigate" size={22} color={colors.blue} />
+              </View>
+              <Text style={styles.turnText} numberOfLines={2}>
+                {steps[0].text}
+              </Text>
             </View>
-            <Text style={styles.turnText} numberOfLines={2}>
-              {MOCK_TURN_INSTRUCTIONS[turnIdx]}
-            </Text>
-          </View>
+          )}
           <Pressable
             style={({ pressed }) => [styles.gmapsBtn, pressed && { opacity: 0.8 }]}
             onPress={openGoogleMaps}
@@ -167,8 +219,12 @@ export default function DriverNavigationScreen({ navigation }) {
             <View style={styles.infoLeft}>
               <Text style={styles.ambTitle}>{caseData.code}</Text>
               <Text style={styles.infoSub}>
-                {liveKm != null ? `${liveKm.toFixed(1)} km` : '— km'} · {caseData.shortAddress}
+                {liveKm != null ? `${liveKm.toFixed(1)} km` : '— km'}
+                {isEstimate && lastPosition ? ' (ước lượng)' : ''} · {caseData.shortAddress}
               </Text>
+              {estimated && roadKm == null ? (
+                <Text style={styles.estimateWarn}>⚠ Chưa có đường bộ thật, thời gian chỉ là ước lượng.</Text>
+              ) : null}
             </View>
             <View style={styles.etaBox}>
               <Text style={styles.etaNum}>{liveEta}</Text>
@@ -190,6 +246,7 @@ export default function DriverNavigationScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  estimateWarn: { fontSize: 12, color: '#92400E', marginTop: 4 },
   safe: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   map: { flex: 1 },

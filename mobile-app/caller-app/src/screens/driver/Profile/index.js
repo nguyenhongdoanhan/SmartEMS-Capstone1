@@ -30,6 +30,8 @@ const EXPERTISE = [
 export default function DriverProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const { onDuty, stopDuty } = useDriverShiftStore();
+  // Xe và trạm thật của tài xế; hằng số chỉ dùng khi chạy MOCK_MODE.
+  const vehicle = useDriverShiftStore((s) => s.vehicle) || DRIVER_VEHICLE;
 
   const name = user?.full_name || 'Nguyễn Văn B';
   const initials = name.trim().charAt(0).toUpperCase();
@@ -63,7 +65,7 @@ export default function DriverProfileScreen() {
         <View style={styles.profileInfo}>
           <Text style={styles.name}>{name}</Text>
           <Text style={styles.role}>
-            Tài xế · {DRIVER_VEHICLE.code} · {DRIVER_STATION.name}
+            Tài xế · {vehicle.plate} · {vehicle.stationName || DRIVER_STATION.name}
           </Text>
           <View style={[styles.dutyBadge, onDuty ? styles.dutyBadgeOn : styles.dutyBadgeOff]}>
             <Text style={[styles.dutyBadgeText, onDuty ? styles.dutyBadgeTextOn : styles.dutyBadgeTextOff]}>

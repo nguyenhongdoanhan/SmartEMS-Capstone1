@@ -1,8 +1,12 @@
 /**
  * M-03 Đăng nhập - SĐT + mật khẩu (đúng mockup PDF).
  * SĐT được map sang email nội bộ `{sdt}@caller.smartems.app` ở tầng STORE
- * để khớp backend OAuth2 (bắt email) - user không bao giờ thấy khái niệm email.
+ * để khớp backend OAuth2 (bắt email) - người gọi không bao giờ thấy khái niệm email.
  * Chưa có tài khoản -> "đăng ký nhanh bằng SĐT" (flow 3 bước OTP).
+ *
+ * Ô nhập cũng nhận EMAIL: tài xế và điều phối viên do admin tạo nên có email
+ * thật (vd driver2@smartems.local) chứ không theo quy ước {sdt}@caller...,
+ * nếu chỉ nhận chữ số thì tài xế không đăng nhập được vào app.
  */
 import React, { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,9 +26,36 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppButton } from '../../../components';
 import { ENV } from '../../../config/env';
 import { useAuthStore } from '../../../store/auth';
+import {
+  isEmailMode, isIdentifierValid, keyboardTypeFor, maxLengthFor, sanitizeIdentifier,
+} from '../../../utils/identifier';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
 
-const isPhoneValid = (p) => /^0\d{9}$/.test(p);
+// Quy tắc ô định danh nằm ở utils/identifier.js (thuần, có test riêng ở bước 6b).
+const ROLE = ENV.APP_ROLE;
+const PHONE_ONLY = ROLE === 'caller';
+
+// Chữ trên màn đăng nhập theo bản build: app gộp / caller-app / driver-app
+const COPY = {
+  caller: {
+    subtitle: 'Đăng nhập bằng số điện thoại đã đăng ký',
+    label: 'SỐ ĐIỆN THOẠI',
+    placeholder: '0905 123 456',
+    footer: 'SmartEMS Caller · Gọi cấp cứu và theo dõi xe cứu thương',
+  },
+  driver: {
+    subtitle: 'Tài xế đăng nhập bằng email do quản trị viên cấp',
+    label: 'EMAIL TÀI XẾ',
+    placeholder: 'driver1@smartems.local',
+    footer: 'SmartEMS Driver · Nhận lệnh điều động và cập nhật hành trình',
+  },
+  both: {
+    subtitle: 'Người gọi dùng số điện thoại · Tài xế dùng email được cấp',
+    label: 'SỐ ĐIỆN THOẠI HOẶC EMAIL',
+    placeholder: '0935 252 834  ·  driver1@smartems.local',
+    footer: 'Hệ thống phân quyền: Caller · Driver · Dispatcher · Admin (Role-Based Access Control)',
+  },
+}[ENV.APP_ROLE || 'both'];
 
 export default function LoginScreen({ navigation }) {
   const { login, loading, error, clearError } = useAuthStore();
@@ -32,7 +63,8 @@ export default function LoginScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [hidePassword, setHidePassword] = useState(true);
 
-  const canSubmit = isPhoneValid(phone) && password.length >= 6;
+  const looksLikeEmail = isEmailMode(phone, ROLE);
+  const canSubmit = isIdentifierValid(phone, ROLE) && password.length >= 6;
 
   const submit = async () => {
     if (!canSubmit || loading) return;
@@ -63,23 +95,25 @@ export default function LoginScreen({ navigation }) {
           </View>
 
           <Text style={styles.title}>Đăng nhập</Text>
-          <Text style={styles.subtitle}>Dùng số điện thoại đã đăng ký</Text>
+          <Text style={styles.subtitle}>{COPY.subtitle}</Text>
 
           <View style={styles.form}>
-            <Text style={styles.label}>SỐ ĐIỆN THOẠI</Text>
+            <Text style={styles.label}>{COPY.label}</Text>
             <TextInput
               style={styles.input}
-              placeholder="0935 252 834"
+              placeholder={COPY.placeholder}
               placeholderTextColor={colors.textMuted}
               value={phone}
               onChangeText={(t) => {
                 if (error) clearError();
-                setPhone(t.replace(/\D/g, ''));
+                setPhone(sanitizeIdentifier(t, ROLE));
               }}
-              keyboardType="phone-pad"
-              maxLength={10}
-              textContentType="telephoneNumber"
-              autoComplete="tel"
+              keyboardType={keyboardTypeFor(phone, ROLE)}
+              maxLength={maxLengthFor(ROLE)}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType={looksLikeEmail ? 'emailAddress' : 'telephoneNumber'}
+              autoComplete={looksLikeEmail ? 'email' : 'tel'}
             />
 
             <Text style={styles.label}>MẬT KHẨU</Text>
@@ -122,18 +156,19 @@ export default function LoginScreen({ navigation }) {
               style={styles.submitBtn}
             />
 
-            <View style={styles.registerRow}>
-              <Text style={styles.registerPrefix}>hoặc </Text>
-              <Pressable onPress={goRegister} hitSlop={8}>
-                <Text style={styles.registerLink}>đăng ký nhanh bằng SĐT</Text>
-              </Pressable>
-            </View>
+            {/* Tài khoản tài xế do admin cấp nên app tài xế không có đăng ký tự do */}
+            {ENV.APP_ROLE !== 'driver' && (
+              <View style={styles.registerRow}>
+                <Text style={styles.registerPrefix}>hoặc </Text>
+                <Pressable onPress={goRegister} hitSlop={8}>
+                  <Text style={styles.registerLink}>đăng ký nhanh bằng SĐT</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
 
           <View style={styles.rbacBox}>
-            <Text style={styles.rbacText}>
-              Hệ thống phân quyền: Caller · Driver · Dispatcher · Admin (Role-Based Access Control)
-            </Text>
+            <Text style={styles.rbacText}>{COPY.footer}</Text>
           </View>
 
           {ENV.MOCK_MODE && (

@@ -17,6 +17,7 @@ import { useEmergencyStore } from '../../../store/emergency';
 import { archiveTrip } from '../../../store/history';
 import { emergencyCode, formatHm, formatMinutesSeconds, secondsBetween } from '../../../constants/trip';
 import { colors, fontSize, fontWeight, radius, spacing } from '../../../theme';
+import { goToRoot } from '../../../utils/nav';
 
 /** "8'24\"" - phút + giây như mockup C-05 (null -> "—", cùng helper dùng cho C-08/C-09). */
 function formatResponse(totalSeconds) {
@@ -77,7 +78,7 @@ export default function CompletionScreen({ navigation }) {
         });
       }
       clear();
-      navigation.popToTop();
+      goToRoot(navigation, 'CallerTabs');
     } finally {
       setLeaving(false);
     }

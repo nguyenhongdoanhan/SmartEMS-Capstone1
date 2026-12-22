@@ -1,6 +1,6 @@
 /**
  * Nút SOS tròn giữ 2 giây (C-01) - đúng mockup: tròn đỏ lớn >= 200px, glow,
- * chữ "SOS" + "NHẤN GIỜ 2 GIÂY", progress ring ĐỎ chạy quanh khi đang giữ.
+ * chữ "SOS" + "NHẤN GIỮ 2 GIÂY", progress ring ĐỎ chạy quanh khi đang giữ.
  * Thả sớm -> ring co về 0 (hủy); giữ đủ 2s -> onComplete() (sang C-02).
  * Feedback chạm: nút PHÌNH TO dần khi đang giữ (spring scale 1.15x),
  * THU NHỎ về kích thước cũ khi thả / khi gửi xong.
@@ -8,8 +8,8 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 
+import ProgressRing from './ProgressRing';
 import { colors, fontSize, fontWeight } from '../theme';
 
 export const HOLD_MS = 2000;
@@ -17,11 +17,8 @@ const SIZE = 224; // toàn khối gồm ring
 const BTN = 176; // đường kính nút đỏ (design >= 200px cả ring)
 const STROKE = 6;
 const R = (SIZE - STROKE) / 2 - 4;
-const CIRC = 2 * Math.PI * R;
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-
-export default function SosHoldButton({ onComplete, hint = 'NHẤN GIỜ 2 GIÂY' }) {
+export default function SosHoldButton({ onComplete, hint = 'NHẤN GIỮ 2 GIÂY' }) {
   const progress = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(1)).current; // phình to khi giữ, co lại khi thả
   const holding = useRef(false);
@@ -67,41 +64,22 @@ export default function SosHoldButton({ onComplete, hint = 'NHẤN GIỜ 2 GIÂY
     Animated.spring(scale, { toValue: 1, friction: 3, tension: 45, useNativeDriver: true }).start();
   };
 
-  const strokeOffset = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [CIRC, 0],
-  });
-
   return (
     <View style={styles.wrap} accessibilityLabel="Nút SOS, giữ 2 giây để gửi">
       {/* Vòng glow đỏ mờ phía sau (mockup có hiệu ứng phát sáng) */}
       <View style={styles.glow} />
 
-      {/* Progress ring: quay từ đỉnh (rotate -90), nét nền mờ + nét đỏ chạy theo tiến độ */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width={SIZE} height={SIZE}>
-          <Circle
-            cx={SIZE / 2}
-            cy={SIZE / 2}
-            r={R}
-            stroke="rgba(220, 38, 38, 0.15)"
-            strokeWidth={STROKE}
-            fill="none"
-          />
-          <AnimatedCircle
-            cx={SIZE / 2}
-            cy={SIZE / 2}
-            r={R}
-            stroke={colors.primary}
-            strokeWidth={STROKE}
-            strokeLinecap="round"
-            fill="none"
-            strokeDasharray={`${CIRC} ${CIRC}`}
-            strokeDashoffset={strokeOffset}
-            transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`}
-          />
-        </Svg>
-      </View>
+      {/* Progress ring: quay từ đỉnh, đầy dần theo thời gian giữ. ProgressRing tự lo
+          khác biệt native/web - AnimatedCircle của react-native-svg sập trên trình duyệt. */}
+      <ProgressRing
+        progress={progress}
+        size={SIZE}
+        stroke={STROKE}
+        radius={R}
+        color={colors.primary}
+        trackColor="rgba(220, 38, 38, 0.15)"
+        grow
+      />
 
       {/* Scale quanh nút đỏ: phình to khi giữ (1.15x vẫn nằm gọn trong ring), co lại khi thả */}
       <Animated.View style={{ transform: [{ scale }] }}>

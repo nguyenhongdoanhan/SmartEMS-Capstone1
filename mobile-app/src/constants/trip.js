@@ -1,8 +1,15 @@
 /**
- * Nhãn tiếng Việt cho từng trạng thái chuyến xe.
- * Khớp 100% với backend/app/events/event_types.py - KHÔNG tự chế trạng thái mới ở FE.
+ * Nhãn tiếng Việt cho từng bước của chuyến xe.
+ *
+ * Message WS của backend mang HAI khóa (xem tong_hop.md 3.2):
+ *   event  - tên EventType: DRIVER_EN_ROUTE, ARRIVED_ON_SCENE, TRIP_COMPLETED...
+ *   status - giá trị AmbulanceStatus của FSM: EN_ROUTE, ON_SCENE, AVAILABLE...
+ * UI ưu tiên `event` (đúng góc nhìn người dùng), nhưng bảng dưới nhận CẢ HAI
+ * để không bao giờ hiện chữ thô nếu một message chỉ có `status`.
+ * KHÔNG tự chế trạng thái mới ở FE.
  */
 export const STATUS_LABELS = {
+  // --- EventType (backend events/event_types.py)
   SOS_CREATED: 'Đã gửi yêu cầu cấp cứu',
   AMBULANCE_ASSIGNED: 'Đã phân công xe cấp cứu',
   DRIVER_ACCEPTED: 'Tài xế đã nhận ca',
@@ -12,16 +19,36 @@ export const STATUS_LABELS = {
   AT_HOSPITAL: 'Đã tới bệnh viện',
   RETURNING: 'Xe đang quay về trạm',
   TRIP_COMPLETED: 'Hoàn tất ca cấp cứu',
+
+  // --- AmbulanceStatus / EmergencyStatus (backend domain/enums.py)
+  CREATED: 'Đã gửi yêu cầu cấp cứu',
+  DISPATCHING: 'Đang tìm xe phù hợp',
+  ASSIGNED: 'Đã phân công xe cấp cứu',
+  DISPATCHED: 'Tài xế đã nhận ca',
+  EN_ROUTE: 'Xe đang trên đường tới',
+  ON_SCENE: 'Xe đã tới hiện trường',
+  IN_PROGRESS: 'Đang xử lý',
+  AVAILABLE: 'Hoàn tất ca cấp cứu',
+  COMPLETED: 'Hoàn tất ca cấp cứu',
+  CANCELLED: 'Đã huỷ yêu cầu',
 };
 
-/** Trạng thái kết thúc - sau bước này chuyến xe không cập nhật nữa. */
-export const FINAL_STATUSES = ['TRIP_COMPLETED'];
+/**
+ * Trạng thái kết thúc - sau bước này chuyến xe không cập nhật nữa.
+ * Backend gửi event TRIP_COMPLETED kèm status AVAILABLE, nên phải nhận cả hai:
+ * chỉ nhận TRIP_COMPLETED thì màn C-04 sẽ treo mãi khi chạy backend thật.
+ */
+export const FINAL_STATUSES = ['TRIP_COMPLETED', 'AVAILABLE', 'COMPLETED'];
 
 /**
  * Giai đoạn "đang ghép xe" (màn C-03): từ lúc tạo tới khi tài xế lên đường.
  * 'CREATED' là status gốc của EmergencyOut ngay khi POST /emergencies (chưa có event WS).
  */
-export const MATCHING_STATUSES = ['CREATED', 'SOS_CREATED', 'AMBULANCE_ASSIGNED', 'DRIVER_ACCEPTED'];
+export const MATCHING_STATUSES = [
+  'CREATED', 'SOS_CREATED', 'DISPATCHING',
+  'AMBULANCE_ASSIGNED', 'ASSIGNED',
+  'DRIVER_ACCEPTED', 'DISPATCHED',
+];
 
 /** Mã sự cố hiển thị cho user, vd id 31 -> "EMG-0031" (quy ước FE, backend chỉ có id int). */
 export function emergencyCode(id) {
