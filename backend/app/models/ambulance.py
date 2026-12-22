@@ -16,4 +16,7 @@ class Ambulance(Base):
     status: Mapped[str] = mapped_column(String(20), default="AVAILABLE", index=True)
     station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"))
     current_location = mapped_column(Geography("POINT", srid=4326))
+    # Last time the phone was heard from at all (GPS fix or WebSocket heartbeat).
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When `current_location` was last refreshed by a real GPS fix (heartbeats do not touch this).
+    position_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

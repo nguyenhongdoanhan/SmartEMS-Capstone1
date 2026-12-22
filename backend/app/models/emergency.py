@@ -17,4 +17,6 @@ class Emergency(Base):
     status: Mapped[str] = mapped_column(String(20), default="CREATED", index=True)
     address: Mapped[str | None] = mapped_column(String(255))
     location = mapped_column(Geography("POINT", srid=4326))
+    rating: Mapped[int | None] = mapped_column(Integer)       # 1..5 stars, set by the caller
+    rating_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

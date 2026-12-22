@@ -22,7 +22,9 @@ services:
   backend:
     build: ./backend
     env_file: ./backend/.env
-    ports: ["8000:8000"]
+    # Host port is configurable: set BACKEND_PORT in the repo-root .env if 8000 is taken
+    # by another project on your machine. The container always listens on 8000.
+    ports: ["${BACKEND_PORT:-8000}:8000"]
     volumes: ["./backend:/app"]
     depends_on:
       db: { condition: service_healthy }
@@ -30,17 +32,19 @@ services:
 
   dispatcher-web:
     build: ./dispatcher-web
-    ports: ["5173:5173"]
+    ports: ["${WEB_PORT:-5173}:5173"]
     volumes: ["./dispatcher-web:/app", "/app/node_modules"]
     env_file: ./dispatcher-web/.env
 
   # Self-hosted routing. Needs prepared OSM data, see docker/osrm/README.md
+  # Starts with the usual `docker compose up -d` (test case Sprint 5 / Deployment TC_08):
+  # without it the app silently falls back to straight-line estimates.
   osrm:
     image: osrm/osrm-backend
-    profiles: ["routing"]
+    restart: unless-stopped
     command: osrm-routed --algorithm mld /data/region.osrm
     volumes: ["./docker/osrm/data:/data"]
-    ports: ["5000:5000"]
+    ports: ["${OSRM_PORT:-5000}:5000"]
 
   # Reverse proxy for a production-like demo: docker compose --profile prod up
   nginx:

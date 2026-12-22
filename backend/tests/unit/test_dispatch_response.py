@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -6,15 +6,18 @@ import pytest
 from fastapi import HTTPException
 
 from app.api import dispatch as api
+from app.models.ambulance import Ambulance
 from app.models.dispatch import Dispatch
+from app.models.emergency import Emergency
 from app.models.trip import Trip
 
 DRIVER = SimpleNamespace(id=2, role="driver")
 
 
-def make_db(dispatch, ambulance):
+def make_db(dispatch, ambulance, emergency=None):
+    objs = {Dispatch: dispatch, Ambulance: ambulance, Emergency: emergency}
     db = MagicMock()
-    db.get = AsyncMock(side_effect=lambda model, _id: dispatch if model is Dispatch else ambulance)
+    db.get = AsyncMock(side_effect=lambda model, _id: objs.get(model, ambulance))
     db.add = MagicMock()
     db.commit = AsyncMock()
     db.flush = AsyncMock(side_effect=lambda: None)
@@ -23,18 +26,23 @@ def make_db(dispatch, ambulance):
 
 @pytest.fixture(autouse=True)
 def allow_driver(monkeypatch):
+    """Isolate the endpoint: no RBAC lookup, no WebSocket fan-out, no DB behind them."""
     monkeypatch.setattr(api, "ensure_driver_assigned", AsyncMock())
+    monkeypatch.setattr(api.notification_service, "publish_trip_status", AsyncMock())
+    monkeypatch.setattr(api.notification_service, "fan_out", AsyncMock())
 
 
-def make(dispatch_status="CONFIRMED", amb_status="AVAILABLE"):
-    dispatch = SimpleNamespace(id=1, ambulance_id=5, status=dispatch_status, responded_at=None)
+def make(dispatch_status="CONFIRMED", amb_status="AVAILABLE", emergency_status="ASSIGNED"):
+    dispatch = SimpleNamespace(id=1, ambulance_id=5, emergency_id=9,
+                               status=dispatch_status, responded_at=None)
     ambulance = SimpleNamespace(id=5, status=amb_status)
-    return dispatch, ambulance
+    emergency = SimpleNamespace(id=9, status=emergency_status, caller_id=3)
+    return dispatch, ambulance, emergency
 
 
 def test_accept_creates_trip_and_dispatches_ambulance():
-    dispatch, amb = make()
-    db = make_db(dispatch, amb)
+    dispatch, amb, em = make()
+    db = make_db(dispatch, amb, em)
     asyncio.run(api.accept_dispatch(db, DRIVER, 1))
     assert dispatch.status == "ACCEPTED"
     assert dispatch.responded_at is not None
@@ -45,14 +53,14 @@ def test_accept_creates_trip_and_dispatches_ambulance():
 
 
 def test_accept_returning_ambulance_allowed():
-    dispatch, amb = make(amb_status="RETURNING")
-    asyncio.run(api.accept_dispatch(make_db(dispatch, amb), DRIVER, 1))
+    dispatch, amb, em = make(amb_status="RETURNING")
+    asyncio.run(api.accept_dispatch(make_db(dispatch, amb, em), DRIVER, 1))
     assert amb.status == "DISPATCHED"
 
 
 def test_accept_rejects_busy_ambulance():
-    dispatch, amb = make(amb_status="ON_SCENE")
-    db = make_db(dispatch, amb)
+    dispatch, amb, em = make(amb_status="ON_SCENE")
+    db = make_db(dispatch, amb, em)
     with pytest.raises(HTTPException) as exc:
         asyncio.run(api.accept_dispatch(db, DRIVER, 1))
     assert exc.value.status_code == 409
@@ -60,16 +68,16 @@ def test_accept_rejects_busy_ambulance():
 
 
 def test_accept_requires_confirmed_dispatch():
-    dispatch, amb = make(dispatch_status="RECOMMENDED")
+    dispatch, amb, em = make(dispatch_status="RECOMMENDED")
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.accept_dispatch(make_db(dispatch, amb), DRIVER, 1))
+        asyncio.run(api.accept_dispatch(make_db(dispatch, amb, em), DRIVER, 1))
     assert exc.value.status_code == 409
 
 
 def test_accept_twice_is_rejected():
-    dispatch, amb = make(dispatch_status="ACCEPTED")
+    dispatch, amb, em = make(dispatch_status="ACCEPTED")
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.accept_dispatch(make_db(dispatch, amb), DRIVER, 1))
+        asyncio.run(api.accept_dispatch(make_db(dispatch, amb, em), DRIVER, 1))
     assert exc.value.status_code == 409
 
 
@@ -83,15 +91,15 @@ def test_dispatch_not_found():
 def test_wrong_driver_gets_403(monkeypatch):
     monkeypatch.setattr(api, "ensure_driver_assigned",
                         AsyncMock(side_effect=HTTPException(status_code=403, detail="no")))
-    dispatch, amb = make()
+    dispatch, amb, em = make()
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.accept_dispatch(make_db(dispatch, amb), DRIVER, 1))
+        asyncio.run(api.accept_dispatch(make_db(dispatch, amb, em), DRIVER, 1))
     assert exc.value.status_code == 403
 
 
 def test_reject_frees_ambulance_without_trip():
-    dispatch, amb = make(amb_status="DISPATCHED")
-    db = make_db(dispatch, amb)
+    dispatch, amb, em = make(amb_status="DISPATCHED")
+    db = make_db(dispatch, amb, em)
     asyncio.run(api.reject_dispatch(db, DRIVER, 1))
     assert dispatch.status == "REJECTED"
     assert amb.status == "AVAILABLE"
@@ -100,14 +108,14 @@ def test_reject_frees_ambulance_without_trip():
 
 
 def test_reject_keeps_busy_ambulance_status():
-    dispatch, amb = make(amb_status="TRANSPORTING")
-    asyncio.run(api.reject_dispatch(make_db(dispatch, amb), DRIVER, 1))
+    dispatch, amb, em = make(amb_status="TRANSPORTING")
+    asyncio.run(api.reject_dispatch(make_db(dispatch, amb, em), DRIVER, 1))
     assert dispatch.status == "REJECTED"
     assert amb.status == "TRANSPORTING"
 
 
 def test_reject_requires_confirmed_dispatch():
-    dispatch, amb = make(dispatch_status="REJECTED")
+    dispatch, amb, em = make(dispatch_status="REJECTED")
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.reject_dispatch(make_db(dispatch, amb), DRIVER, 1))
+        asyncio.run(api.reject_dispatch(make_db(dispatch, amb, em), DRIVER, 1))
     assert exc.value.status_code == 409
